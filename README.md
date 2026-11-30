@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 A [DeepSeek Harness](https://github.com/deepseek-ai) plugin that suggests what to do next, right above the composer.
 
-After every completed turn the plugin asks a model on the session's own provider for up to three follow-up instructions and shows them as chips above the input box:
+After every completed turn the plugin asks a model on the session's own provider for up to five follow-up instructions and shows them as chips above the input box. Some chips combine two or three of the others into one instruction, for when the next steps can be done together:
 
 ```
         ┌──────────────────────────────────┬───┐ ┌──────────────────────────────┬───┐ ╭───╮ ╭───╮
@@ -60,7 +60,8 @@ Details:
 
 - The model call prefers a lightweight model from the session's provider (`auto` by default: ids containing `flash`/`mini`/`lite`/`small`/`instant`/`turbo`/`haiku`/`nano`/`fast` win; the session model is used when none is available), drops the turn's reasoning effort to the cheapest level the model declares (usually `off`, which DeepSeek maps to `thinking: disabled`), and is capped at 1024 tokens with a 30 second timeout. Suggestions are short copies, not reasoning tasks; leaving the turn's `high` effort on made reasoning models spend the whole budget thinking and return empty text.
 - `suggestionModel` in the patch entry's `config` pins the choice: `auto` (default), `session` (keep the turn's model), `provider/model`, or `model`.
-- At most three suggestions are kept; the row scrolls sideways when they do not fit.
+- At most five suggestions are kept: three single instructions always get a slot, and up to two **combined** ones fill the rest. The row scrolls sideways when they do not fit.
+- A combined suggestion merges two or three of the single ones into one instruction the user can send as-is — but only when they can actually be done together. Choices that answer the same question differently (push vs. don't push, option A vs. option B) are never merged, and an awkward merge is dropped rather than padded: three good singles beat a forced combination.
 - Suggestions carry one text field (`prompt`) only, so the chip text and the sent text can never diverge.
 - Hovering the row reveals a close button; `Esc` also collapses it. The close button waits while the right arrow is showing, then returns at the end of the scroll. The row comes back on the next turn.
 - Subagent sessions are skipped.

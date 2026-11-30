@@ -10,7 +10,9 @@
  * 5. 写入面抛错（DSH 收紧校验）→ 不抛错，记录 append-failed 并告警一次；
  * 6. 模型选型（1.1.3）：目录里有轻模型就换过去；目录里没有轻模型、目录读不到、
  *    或显式配置指向不存在的模型 → 都退回本轮模型，最坏情况不劣于 1.1.2；
- * 7. 超时（1.1.3）：上游迟迟不回 → 中止并留下 `suggest/timeout`，而不是无声消失。
+ * 7. 超时（1.1.3）：上游迟迟不回 → 中止并留下 `suggest/timeout`，而不是无声消失；
+ * 8. 合并建议（1.2.0）：单条保底三条，合并建议最多两条且只能引用单条；
+ *    下标越界、只合一条、引用被裁掉的单条 → 整条丢弃，不硬拼。
  *
  * 诊断日志写在 `os.tmpdir()` 下，所以每个用例都由父进程用独立 TMPDIR 起子进程，
  * 既互不干扰，也避免覆盖真实运行留下的日志。
@@ -40,6 +42,10 @@ const CASES = [
   'session-pinned',
   'auto-already-cheap',
   'timeout',
+  'combine-ok',
+  'combine-invalid',
+  'combine-cap',
+  'restart-clear',
 ]
 /**
  * 每个用例的模型目录与插件配置。
@@ -55,9 +61,46 @@ const SCENARIOS = {
   'session-pinned': { models: [{ id: 'test' }, { id: 'test-flash' }], config: { suggestionModel: 'session' } },
   'auto-already-cheap': { models: [{ id: 'test' }, { id: 'test-flash' }], sessionModel: 'test-flash' },
   timeout: { models: [{ id: 'test' }] },
+  // 合并建议：一条真合并，parents 指向第 0、1 条单条。
+  'combine-ok': {
+    modelText: JSON.stringify({
+      suggestions: [
+        { prompt: '提交并推送这次改动' },
+        { prompt: '补上缺失的单测' },
+        { prompt: '补测试后提交推送', combines: [0, 1] },
+      ],
+    }),
+  },
+  // 非法合并：只合一条、下标越界、引用不存在的单条 → 全部丢弃。
+  'combine-invalid': {
+    modelText: JSON.stringify({
+      suggestions: [
+        { prompt: '提交并推送这次改动' },
+        { prompt: '补上缺失的单测' },
+        { prompt: '更新文档' },
+        { prompt: '只合一条', combines: [1] },
+        { prompt: '越界引用', combines: [0, 9] },
+        { prompt: '重复下标', combines: [0, 0] },
+      ],
+    }),
+  },
+  // 单条保底：四条单条 + 三条合并 → 只留前三条单条与两条合并。
+  'combine-cap': {
+    modelText: JSON.stringify({
+      suggestions: [
+        { prompt: '提交并推送这次改动' },
+        { prompt: '补上缺失的单测' },
+        { prompt: '更新文档' },
+        { prompt: '先跑一次自检' },
+        { prompt: '提交推送并补单测', combines: [0, 1] },
+        { prompt: '补单测并更新文档', combines: [1, 2] },
+        { prompt: '三件一起做', combines: [0, 1, 2] },
+      ],
+    }),
+  },
 }
 /** 与 index.js 里的 SUGGESTION_MAX_TOKENS 保持一致。 */
-const SUGGESTION_MAX_TOKENS = 1_024
+const SUGGESTION_MAX_TOKENS = 1_536
 /** 假宿主声明的推理档，顺序与真实 adapter 一致：由弱到强。 */
 const EFFORTS = [
   { id: 'off', name: 'Off' },
@@ -69,7 +112,9 @@ const EFFORTS = [
 function makeHarness(mode) {
   const handlers = []
   const warns = []
+  /** 带建议的记录；清空记录单独收，方便断言「这一轮写了几条建议」。 */
   const committed = []
+  const cleared = []
   const calls = { llm: 0, list: 0 }
   const results = { prepared: undefined, options: undefined }
   let projectionSpec
@@ -135,7 +180,7 @@ function makeHarness(mode) {
             yield { type: 'finish', reason: { kind: 'max-tokens' } }
             return
           }
-          yield { type: 'text-delta', text: '{"suggestions":[{"prompt":"补充单测"}]}' }
+          yield { type: 'text-delta', text: scenario.modelText ?? '{"suggestions":[{"prompt":"补充单测"}]}' }
           yield { type: 'usage', usage: { inputTokens: 120, outputTokens: 18, reasoningTokens: 0 } }
           yield { type: 'finish', reason: { kind: 'stop' } }
         })()
@@ -180,7 +225,9 @@ function makeHarness(mode) {
     session.publicationEntry = () => ({})
     session.commit = (event) => {
       if (mode === 'throw') throw new Error('commit rejected')
-      committed.push(event)
+      const items = event?.data?.items
+      if (Array.isArray(items) && items.length > 0) committed.push(event)
+      else cleared.push(event)
     }
   }
 
@@ -188,7 +235,7 @@ function makeHarness(mode) {
     for (const handler of handlers) handler(session, event)
   }
 
-  return { ctx, config, sessionModel, fire, warns, committed, calls, results, get projectionSpec() { return projectionSpec } }
+  return { ctx, config, sessionModel, fire, warns, committed, cleared, calls, results, get projectionSpec() { return projectionSpec } }
 }
 
 /** 一轮对话需要的最小事件序列；模型按用例可换，其余固定。 */
@@ -206,6 +253,21 @@ async function runCase(name) {
   const { apply } = await import(pathToFileURL(ENTRY).href)
   const harness = makeHarness(name)
   apply(harness.ctx, harness.config)
+
+  // 进程重启后的第一轮：投影里还留着上一轮的卡片，内存里没有任何状态。
+  // 这一轮开始时必须照样写一条清空记录，否则结束时先闪回旧建议再换成新的。
+  if (name === 'restart-clear') {
+    harness.fire({ type: 'turn/start', data: { turn: 7 } })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    const record = harness.cleared[0]
+    const assertions = [
+      { label: 'turn/start 无条件写入清空记录', ok: harness.cleared.length === 1 },
+      { label: '清空记录的 items 为空', ok: Array.isArray(record?.data?.items) && record.data.items.length === 0 },
+      { label: '清空记录带当前轮次', ok: record?.data?.turn === 7 },
+    ]
+    return { case: name, ok: assertions.every((assertion) => assertion.ok), assertions, warns: harness.warns }
+  }
+
   for (const event of TURN(harness.sessionModel)) harness.fire(event)
   // turn/end 之后的建议写入让了一拍（setTimeout 0），留足时间再断言。
   await new Promise((resolve) => setTimeout(resolve, name === 'timeout' ? 900 : 120))
@@ -338,6 +400,32 @@ async function runCase(name) {
     check('诊断标出阶段是流式阶段', log.includes('"phase":"stream"'))
     check('诊断带 finish 原因', log.includes('"finish":"aborted"'))
     check('没有把它记成成功', !log.includes('suggest/appended'))
+  }
+
+  const promptsOf = (harness) => (harness.committed[0]?.data?.items ?? []).map((item) => item.prompt)
+
+  if (name === 'combine-ok') {
+    const prompts = promptsOf(harness)
+    check('写入了一条事件', harness.committed.length === 1)
+    check('三条建议：两条单条 + 一条合并', prompts.length === 3)
+    check('合并在最前', prompts[0] === '补测试后提交推送')
+    check('两条单条随后', prompts.slice(1).join('|') === '提交并推送这次改动|补上缺失的单测')
+  }
+
+  if (name === 'combine-invalid') {
+    const prompts = promptsOf(harness)
+    check('只保留三条单条', prompts.length === 3)
+    check('只合一条被丢弃', !prompts.includes('只合一条'))
+    check('越界引用被丢弃', !prompts.includes('越界引用'))
+    check('重复下标被丢弃', !prompts.includes('重复下标'))
+  }
+
+  if (name === 'combine-cap') {
+    const prompts = promptsOf(harness)
+    check('总数封顶五条', prompts.length === 5)
+    check('合并最多两条且排在最前', prompts.slice(0, 2).join('|') === '提交推送并补单测|补单测并更新文档')
+    check('单条保底三条随后', prompts.slice(2).join('|') === '提交并推送这次改动|补上缺失的单测|更新文档')
+    check('第四条单条被挤掉', !prompts.includes('先跑一次自检'))
   }
 
   const failed = assertions.filter((assertion) => !assertion.ok)

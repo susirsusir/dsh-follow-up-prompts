@@ -166,12 +166,16 @@ const modelCache = new Map()
 /**
  * 建议请求的输出预算。
  *
- * 这里只要求三条短指令加一层 JSON 外壳，关掉推理后 1024 足够；留出余量是
- * 为了模型偶尔不守约（多写几条或加解释）时仍能解析，而不是写满预算。
+ * 最多五条短指令（其中至多两条是合并建议）加一层 JSON 外壳，关掉推理后
+ * 1536 足够；留出余量是为了模型偶尔不守约（多写几条或加解释）时仍能解析。
  */
-const SUGGESTION_MAX_TOKENS = 1_024
-/** 最多保留三条建议；超出后由客户端横向滚动展示。 */
-const MAX_SUGGESTIONS = 3
+const SUGGESTION_MAX_TOKENS = 1_536
+/** 最多保留五条建议；超出后由客户端横向滚动展示。 */
+const MAX_SUGGESTIONS = 5
+/** 单条建议的保底名额：有合并建议时也只让合并占用剩下的位置。 */
+const MAX_PLAIN_SUGGESTIONS = 3
+/** 合并建议的上限；再多就挤掉了单条的价值。 */
+const MAX_COMBINED_SUGGESTIONS = 2
 /** 单条建议与上下文的长度上限，避免把整轮长文塞进请求。 */
 const MAX_PROMPT_CHARS = 80
 const USER_EXCERPT_CHARS = 2_000
@@ -236,8 +240,11 @@ const SYSTEM_PROMPT = [
   '- Each suggestion is one complete instruction the user can send as-is: what the user reads is exactly what gets sent.',
   '- Start with a verb, keep it under 40 characters, and write it in the same language as the user request.',
   '- Never repeat the previous request, never restate what was just completed, never add explanations.',
-  '- Return 2 or 3 distinct suggestions, ordered by how likely the user wants them next.',
-  '- Reply with JSON only, no markdown fence: {"suggestions":[{"prompt":"..."}]}',
+  '- Return 2 or 3 distinct single suggestions, ordered by how likely the user wants them next.',
+  '- If two or three of them could be carried out in one instruction, also return up to two combined suggestions that name both actions concretely; skip a merge that reads awkwardly or contradicts itself (pushing versus not pushing, option A versus option B).',
+  '- "combines" lists the zero-based positions of the single suggestions a combined one merges.',
+  '- Do not deliberate: emit the JSON object immediately, with no analysis, no plan, no commentary.',
+  '- Reply with JSON only: {"suggestions":[{"prompt":"..."},{"prompt":"...","combines":[0,2]}]}',
 ].join('\n')
 
 export const inject = ['llm', 'sessionProjections']
@@ -262,7 +269,7 @@ export function apply(ctx, config) {
   const stateOf = (session) => {
     let state = states.get(session)
     if (state === undefined) {
-      state = { turn: 0, route: undefined, user: '', assistant: '', busy: false, hasItems: false, controller: undefined }
+      state = { turn: 0, route: undefined, user: '', assistant: '', busy: false, controller: undefined }
       states.set(session, state)
     }
     return state
@@ -362,21 +369,20 @@ export function apply(ctx, config) {
       state.user = ''
       state.assistant = ''
       // 新一轮开始时取消上一轮还在路上的请求，并清空旧建议，避免结束时闪回上一条。
+      // 清空必须无条件写：进程重启后内存里没有「上一轮有建议」的标记，而投影可能
+      // 还留着上一轮的卡片，那一轮结束时就会先闪回旧建议再换成新的。
       state.controller?.abort()
       state.controller = undefined
-      if (state.hasItems) {
-        state.hasItems = false
-        const turn = state.turn
-        setTimeout(() => {
-          try {
-            appendReadyRecord(session, { turn, items: [], createdAt: 0 })
-          } catch (error) {
-            // 会话已销毁时同样落到这里：只记一条，不打断新一轮。
-            debug('guard/clear-failed', { turn, error: describe(error) })
-            report(session, `clear:${describe(error)}`, `清空上一轮建议失败：${describe(error)}`)
-          }
-        }, 0)
-      }
+      const turn = state.turn
+      setTimeout(() => {
+        try {
+          appendReadyRecord(session, { turn, items: [], createdAt: 0 })
+        } catch (error) {
+          // 会话已销毁时同样落到这里：只记一条，不打断新一轮。
+          debug('guard/clear-failed', { turn, error: describe(error) })
+          report(session, `clear:${describe(error)}`, `清空上一轮建议失败：${describe(error)}`)
+        }
+      }, 0)
       return
     }
 
@@ -601,7 +607,6 @@ export function apply(ctx, config) {
     }
     try {
       appendReadyRecord(session, { turn: snapshot.turn, items, createdAt: Date.now() })
-      state.hasItems = true
       debug('suggest/appended', { turn: snapshot.turn, model: used.model, items: items.length })
     } catch (error) {
       debug('suggest/append-failed', { turn: snapshot.turn, error: describe(error) })
@@ -793,19 +798,57 @@ function parseSuggestions(raw) {
     }
   }
 
-  const items = []
-  for (const candidate of candidates) {
-    if (items.length >= MAX_SUGGESTIONS) break
+  // 先按模型给出的顺序收集候选：单条与合并建议分开记，合并建议带着它要合并的
+  // 单条下标（origin 是它在原始数组里的位置，即使中间有非法候选也不会错位）。
+  const parsed = []
+  for (let origin = 0; origin < candidates.length && parsed.length < MAX_SUGGESTIONS * 2; origin += 1) {
+    const candidate = candidates[origin]
     if (candidate === null || typeof candidate !== 'object') continue
     // 建议只保留一段文本：显示的就是发送的，避免卡片文案与实际发送内容不一致。
     const raw = typeof candidate.prompt === 'string' ? candidate.prompt : candidate.label
     const prompt = typeof raw === 'string' ? raw.trim() : ''
     if (prompt === '') continue
-    const item = { prompt: clip(prompt, MAX_PROMPT_CHARS) }
-    if (items.some((existing) => existing.prompt === item.prompt)) continue
-    items.push(item)
+    const combines = Array.isArray(candidate.combines) ? candidate.combines.filter((value) => Number.isInteger(value)) : []
+    parsed.push({ prompt: clip(prompt, MAX_PROMPT_CHARS), combines, origin })
   }
-  return items
+  if (parsed.length === 0) return []
+
+  const plain = parsed.filter((item) => item.combines.length === 0)
+  const combined = parsed.filter((item) => item.combines.length > 0)
+  // 单条保底：只要模型给了合并建议，也先留下三条单条，合并最多再占两席。
+  const keptPlain = plain.slice(0, combined.length > 0 ? MAX_PLAIN_SUGGESTIONS : MAX_SUGGESTIONS)
+  const promptOfOrigin = new Map(keptPlain.map((item) => [item.origin, item.prompt]))
+
+  const plainItems = keptPlain.map((item) => ({ prompt: item.prompt }))
+  if (combined.length === 0) return plainItems
+
+  // 合并建议排在最前面：它代表「一次做完」，是最该被看见、被点中的一颗。
+  const taken = new Set(plainItems.map((item) => item.prompt))
+  const merged = []
+  // 合并建议必须是「至少两条、全部指向已在卡片里的单条」的真合并：
+  // 下标越界、只合一条、把合并建议再合并一次，一律整条丢弃，宁可少给。
+  for (const item of combined) {
+    if (merged.length >= MAX_COMBINED_SUGGESTIONS) break
+    if (item.combines.length < 2) continue
+    if (new Set(item.combines).size !== item.combines.length) continue
+    const parents = []
+    let resolvable = true
+    for (const origin of item.combines) {
+      const prompt = promptOfOrigin.get(origin)
+      if (prompt === undefined) {
+        resolvable = false
+        break
+      }
+      parents.push(prompt)
+    }
+    if (!resolvable) continue
+    if (parents.includes(item.prompt)) continue
+    if (taken.has(item.prompt)) continue
+    taken.add(item.prompt)
+    merged.push({ prompt: item.prompt })
+  }
+  if (merged.length === 0) return plainItems
+  return [...merged, ...plainItems].slice(0, MAX_SUGGESTIONS)
 }
 
 /** 超长时在最近的标点处收短，不添加省略号（界面上要求完整可读）。 */

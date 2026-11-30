@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Combined suggestions.** After the single instructions, the model may add up to two chips that merge two or three of them into one instruction (e.g. "补测试后提交推送"), for steps that can genuinely be done together. Each combined chip lists the singles it merges in a new optional `combines` field; a merge that is not a real one — too few parents, out-of-range or repeated indexes, a parent that was trimmed away — is dropped instead of shown.
+- **Up to five suggestions instead of three.** Three single instructions always keep their slots, and up to two combined chips sit **in front of them** — when the user wants the whole thing in one go, the first chip is that one.
+
+### Fixed
+
+- **No flashback of the previous turn's chips after a restart.** The record that clears the old chips is now written unconditionally at every turn start; before, it was only written when the in-memory flag said the turn had produced chips, and a restart wiped that flag while the projection still held the previous turn's chips — so the old chips showed up for a couple of seconds before the new ones replaced them.
+
+### Changed
+
+- **The prompt now checks for combinable next steps**, and is explicit that mutually exclusive choices (push vs. don't push, option A vs. option B) must never be merged, and that an awkward or over-long merge is dropped rather than forced.
+- **Suggestion output budget raised from 1024 to 1536 tokens**, to leave room for the two extra chips without truncating.
+
 ## [1.1.7] - 2026-11-28
 
 ### Added
