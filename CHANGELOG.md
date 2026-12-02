@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-02
+
+### Fixed
+
+- **Clicking ↑ no longer wipes what was in the composer.** The chip used to replace the whole draft, so half-written text was lost. The draft is now captured before sending and put back once the Host accepts the message and clears the composer: text, `@` reference chips, quotes and commands all survive. Attachments no longer ride along with the chip either — they are detached before sending and re-attached afterwards.
+- **A busy Host or an unsent instruction no longer overwrites the draft.** Before, the chip text stayed in the composer in that case and replaced what was there; now the original content is restored instead.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

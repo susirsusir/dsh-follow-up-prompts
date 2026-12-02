@@ -19,7 +19,7 @@ Each suggestion is a single piece of text: what you read on the chip is exactly 
 - **Click the text** — the instruction is placed into the composer draft; edit it before sending.
 - **Double-click the text** — sends that instruction right away, without stopping in the draft.
 - **Hover a chip** — after a moment a card appears above it with the full instruction and the rules of use (`Click to add to the input (double-click to send) · ↑ sends now`). The card is as wide as its content up to the composer width and never truncates; it ignores the pointer and disappears when you move away.
-- **Click ↑** — the instruction is sent immediately.
+- **Click ↑** — the instruction is sent immediately. Whatever was already in the composer is kept: it is captured first and put back, references and all, once the Host accepts the message and clears the composer. Attachments do not ride along with the instruction; they come back too.
 - **Click › / ‹** — when the chips do not fit, the row scrolls sideways. The right arrow jumps to the last suggestion, the left arrow jumps back to the first. Each arrow only appears when there really is more content in that direction; the scrollbar itself stays hidden.
 - **Hover, then click ×** — hides the row for the current turn. `Esc` does the same. While a right arrow is showing (more chips to the right), the `×` stays out of the way — the two share the same spot — and comes back once the row is scrolled to the end.
 
@@ -81,6 +81,7 @@ Run the checks from the source checkout after upgrading DSH (both scripts ship w
 ```
 npm run canary     # read-only scan: are events still ignorable, is any legacy type present
 npm run selftest   # fake host: write surface present/missing/throwing, model selection, timeout
+npm run client-selftest  # mini React: draft and attachments come back after clicking ↑
 ```
 
 `canary` exits non-zero only when it finds events that would make a session unreadable; it scans sessions modified in the last 14 days (`--days N`, `--all` for everything).
@@ -105,6 +106,7 @@ CHANGELOG.zh-CN.md  Release history (Chinese)
 docs/RELEASE.md     Release checklist for bumping a version
 scripts/canary.mjs  Post-upgrade check (read-only session-log scan)
 scripts/selftest.mjs  Fake-host check of the write surface, model selection and timeout
+scripts/client-selftest.mjs  Client check: draft and attachments restored after ↑
 icon.svg            Plugin icon
 ```
 

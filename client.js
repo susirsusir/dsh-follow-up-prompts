@@ -25,6 +25,10 @@ window.__ModuleLoader__.load({
     const HINT_DELAY = 250
     /** 单击后等多久再填入草稿：这段时间内的第二击按双击（直接发送）处理。 */
     const CLICK_DELAY = 250
+    /** 宿主把每个会话的草稿持久化在这个前缀下（`dsh.conversation.<sessionId>`）。 */
+    const DRAFT_STORAGE_PREFIX = 'dsh.conversation.'
+    /** 发出后最多等多久把内容读回来：超过这个窗口就不回填，避免旧草稿在将来某次清空时突然冒出来。 */
+    const RESTORE_WINDOW = 10000
 
     /** 组件内文案兜底（locale 未注册时也能显示英文）。 */
     const FALLBACK = {
@@ -189,6 +193,10 @@ window.__ModuleLoader__.load({
       const projection = typeof useProjection === 'function' ? useProjection(PROJECTION_KEY) : undefined
       const draft = typeof useInput === 'function' ? useInput((state) => state.draft) : undefined
       const phase = typeof useInput === 'function' ? useInput((state) => state.phase) : undefined
+      /** 草稿里的附件：发送建议时先摘下来，发完再挂回去。 */
+      const attachmentIds = typeof useInput === 'function' ? useInput((state) => state.attachmentIds) : undefined
+      /** 引用 chip 的投影：拿不到宿主持久化的结构化草稿时，用它至少把 `@` 引用还原。 */
+      const occurrences = typeof useInput === 'function' ? useInput((state) => state.occurrences) : undefined
       const running = typeof useSession === 'function' ? useSession((snapshot) => Boolean(snapshot && snapshot.running)) : false
 
       const items = projection && Array.isArray(projection.items) ? projection.items : []
@@ -201,7 +209,7 @@ window.__ModuleLoader__.load({
 
       /** 用户主动收起的轮次：`{ sessionId, turn }`。 */
       const [dismissed, setDismissed] = useState(null)
-      /** 等待输入框同步后直接发送的请求：`{ prompt, baseline }`。 */
+      /** 等待输入框同步后直接发送的请求：`{ prompt, baseline, stash }`。 */
       const [pendingSend, setPendingSend] = useState(null)
       /** 左右两端是否还能滚动；只在状态真的变化时更新，避免多余渲染。 */
       const [edges, setEdges] = useState({ left: false, right: false })
@@ -223,6 +231,10 @@ window.__ModuleLoader__.load({
       const hintTimer = useRef(null)
       /** 单击计时器：在 CLICK_DELAY 内没等到第二击就当作单击。 */
       const clickTimer = useRef(null)
+      /** 已交给宿主、等它清空编辑器后回填的原草稿：`{ stash, at }`；null 表示没有待回填的内容。 */
+      const restoreRef = useRef(null)
+      /** 等宿主回到可以改草稿的阶段再挂回去的附件 id；null 表示没有待挂回的附件。 */
+      const pendingAttachmentsRef = useRef(null)
 
       const hidden = dismissed !== null && dismissed.sessionId === sessionId && dismissed.turn === turn
       /** 右侧还有未展示的建议时，收起按钮与 › 抢同一个格子，先把收起按钮藏起来。 */
@@ -299,20 +311,122 @@ window.__ModuleLoader__.load({
         node.scrollTo({ left: edge === 'start' ? 0 : max, behavior: 'smooth' })
       }, [])
 
+      /**
+       * 把当前草稿读成宿主认识的一份快照，供「立即发送」之后原样放回。
+       * 首选宿主自己持久化的结构化草稿（文本、引用 chip、引用块、命令都在），
+       * 读不到时降级为「文本 + 引用 chip」，至少不丢字。
+       */
+      const captureDraft = useCallback(() => {
+        const text = typeof draft === 'string' ? draft : ''
+        let document = null
+        try {
+          // 宿主把整份草稿写进会话 store；先催它落盘，再读回来。
+          inputActions.persistDraft()
+          const raw =
+            typeof sessionId === 'string' && typeof window !== 'undefined'
+              ? window.localStorage.getItem(DRAFT_STORAGE_PREFIX + sessionId)
+              : null
+          if (raw !== null) {
+            const stored = JSON.parse(raw)
+            const snapshot = stored === null || typeof stored !== 'object' ? undefined : stored.draft
+            // 只认文本与当前草稿一致的结构化快照；对不上说明持久化慢了一拍，别用旧内容覆盖。
+            if (
+              snapshot !== null &&
+              typeof snapshot === 'object' &&
+              typeof snapshot.text === 'string' &&
+              snapshot.text === text
+            ) {
+              document = snapshot
+            }
+          }
+        } catch {
+          document = null
+        }
+        if (document === null) {
+          const references = []
+          if (Array.isArray(occurrences)) {
+            for (const occurrence of occurrences) {
+              if (occurrence === null || typeof occurrence !== 'object') continue
+              const { occurrenceId, ...reference } = occurrence
+              references.push(reference)
+            }
+          }
+          document = { text: typeof draft === 'string' ? draft : '', references }
+        }
+        return { document, attachments: Array.isArray(attachmentIds) ? attachmentIds.slice() : [] }
+      }, [attachmentIds, draft, inputActions, occurrences, sessionId])
+
+      /** 把快照里的文本与引用放回输入框：宿主接受后原样还原；没发出去时也用它覆盖残留在输入框里的建议文案。 */
+      const restoreDraft = useCallback(
+        (stash) => {
+          if (stash === null || stash.document === null) return
+          try {
+            inputActions.setDraft(stash.document)
+          } catch {
+            // 宿主只收纯文本时退回文本，至少不丢字。
+            const text = typeof stash.document === 'string' ? stash.document : stash.document.text
+            if (typeof text === 'string') {
+              try {
+                inputActions.setDraft(text)
+              } catch {
+                // 连文本都写不进去：不阻塞用户，内容只能留在快照里。
+              }
+            }
+          }
+        },
+        [inputActions],
+      )
+
+      /** 把附件挂回草稿；宿主在发送阶段会拒绝，所以先记下来，等它回到 plain 再挂。 */
+      const flushAttachments = useCallback(() => {
+        const ids = pendingAttachmentsRef.current
+        // 拿不到阶段（更老的宿主）时按可写处理。
+        if (ids === null || ids.length === 0 || (phase !== undefined && phase !== 'plain')) return
+        pendingAttachmentsRef.current = null
+        try {
+          inputActions.addAttachments(ids)
+        } catch {
+          // 附件搬不回来就算了，文本已经还原。
+        }
+      }, [inputActions, phase])
+
+      useEffect(() => {
+        flushAttachments()
+      }, [flushAttachments])
+
+      /** 文本立刻还原，附件排队等宿主可写。 */
+      const restoreStash = useCallback(
+        (stash) => {
+          restoreDraft(stash)
+          if (Array.isArray(stash.attachments) && stash.attachments.length > 0) {
+            pendingAttachmentsRef.current = stash.attachments.slice()
+            flushAttachments()
+          }
+        },
+        [flushAttachments, restoreDraft],
+      )
+
       // setDraft 通过编辑器异步投影回 InputState，等草稿真的变了再提交；
-      // 文本未变化（或宿主处于审批态）时只把内容留在输入框，让用户自己按回车。
+      // 没发出去（宿主忙/审批，或草稿根本没落到编辑器）时不覆盖用户的草稿，先还原再让用户决定。
       useEffect(() => {
         if (pendingSend === null) return undefined
         const settle = () => {
           setPendingSend(null)
-          if (phase !== 'plain') return
+          // 草稿里本来就是这个建议：内容已经就位，可以照发。
+          if (phase !== 'plain' || (draft === pendingSend.baseline && draft !== pendingSend.prompt)) {
+            restoreStash(pendingSend.stash)
+            return
+          }
+          // 交出去之后要等宿主清空编辑器再回填，交给下面那个 effect。
+          restoreRef.current = { stash: pendingSend.stash, at: Date.now() }
           try {
             inputActions.submit()
           } catch {
-            // 宿主拒绝提交时保留已填入的文本，用户可手动发送。
+            restoreRef.current = null
+            restoreStash(pendingSend.stash)
           }
         }
-        const landed = draft !== pendingSend.baseline
+        const landed = draft !== pendingSend.baseline || draft === pendingSend.prompt
         if (landed) {
           settle()
           return undefined
@@ -321,7 +435,21 @@ window.__ModuleLoader__.load({
         return () => {
           clearTimeout(timer)
         }
-      }, [draft, phase, pendingSend, inputActions])
+      }, [draft, phase, pendingSend, inputActions, restoreStash])
+
+      // 宿主接受消息后会清空编辑器；等它清空再回填原草稿，免得和清空动作抢。
+      // 超过 RESTORE_WINDOW 还没清空，说明消息没被接受，就放弃回填，避免旧内容在以后某次清空时突然冒出来。
+      useEffect(() => {
+        const pending = restoreRef.current
+        if (pending === null) return undefined
+        if (draft !== '') {
+          if (Date.now() - pending.at > RESTORE_WINDOW) restoreRef.current = null
+          return undefined
+        }
+        restoreRef.current = null
+        restoreStash(pending.stash)
+        return undefined
+      }, [draft, restoreStash])
 
       /** 收起浮层并取消未触发的悬停计时。 */
       const hideHint = useCallback(() => {
@@ -388,11 +516,13 @@ window.__ModuleLoader__.load({
         return undefined
       }, [hint, hintLeft, hideHint])
 
-      // 卸载时清掉两个计时器，避免离开会话后还回调。
+      // 卸载时清掉两个计时器，避免离开会话后还回调；待回填的草稿也一并丢弃，
+      // 免得切到别的会话后把上一个会话的内容写进新输入框。
       useEffect(
         () => () => {
           if (hintTimer.current !== null) clearTimeout(hintTimer.current)
           if (clickTimer.current !== null) clearTimeout(clickTimer.current)
+          restoreRef.current = null
         },
         [],
       )
@@ -460,10 +590,19 @@ window.__ModuleLoader__.load({
 
       const sendNow = useCallback(
         (prompt) => {
-          setPendingSend({ prompt, baseline: typeof draft === 'string' ? draft : '' })
+          const stash = captureDraft()
+          // 附件不跟着这条建议走：先摘下来（只是从草稿里移出，不释放对象），发完再挂回去。
+          for (const id of stash.attachments) {
+            try {
+              inputActions.removeAttachment(id)
+            } catch {
+              // 摘不掉就照常发送，附件最多跟着这条消息走。
+            }
+          }
+          setPendingSend({ prompt, baseline: typeof draft === 'string' ? draft : '', stash })
           inputActions.setDraft(prompt)
         },
-        [draft, inputActions],
+        [captureDraft, draft, inputActions],
       )
 
       if (hidden) return null
