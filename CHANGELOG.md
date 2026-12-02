@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
+### Added
+
+- **Walk back through what you sent with `↑` / `↓`.** With an empty composer, `↑` recalls the session's most recent message and keeps going back until the oldest one (it stops there); `↓` moves toward the newest, and one more `↓` after the newest clears the composer and leaves recall mode. Only plain text sent by a human is kept (`@` references, attachments and quote blocks cannot be restored); entries are de-duplicated by exact text, capped at 50, and bare commands such as `/compact` are skipped while ones with arguments are kept.
+- **The history lives in the session log**, folded by a separate `promptHistory` projection: it survives a page reload and a DSH restart, and it does not depend on the write surface — recall keeps working when suggestions are unavailable.
+- **Keys are never stolen**: recall stays out of the way while a `/` or `@` menu is open (the event was already consumed), during IME composition, with Shift/⌘/Ctrl/Alt held, with a non-empty selection, or with a non-empty draft; editing, switching sessions or entering the send phase exits recall mode.
+
 ## [1.2.1] - 2026-12-02
 
 ### Fixed

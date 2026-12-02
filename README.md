@@ -20,6 +20,7 @@ Each suggestion is a single piece of text: what you read on the chip is exactly 
 - **Double-click the text** — sends that instruction right away, without stopping in the draft.
 - **Hover a chip** — after a moment a card appears above it with the full instruction and the rules of use (`Click to add to the input (double-click to send) · ↑ sends now`). The card is as wide as its content up to the composer width and never truncates; it ignores the pointer and disappears when you move away.
 - **Click ↑** — the instruction is sent immediately. Whatever was already in the composer is kept: it is captured first and put back, references and all, once the Host accepts the message and clears the composer. Attachments do not ride along with the instruction; they come back too.
+- **Press ↑ / ↓ to walk back through what you sent** — with an empty composer, `↑` recalls your most recent message, and again goes further back until the oldest one (it stops there). `↓` moves toward the newest; one more `↓` after the newest clears the composer and leaves recall mode. Only plain text you sent yourself in this session is kept (`@` references, attachments and quote blocks cannot be restored), and it never bleeds between sessions. Typing anything exits recall mode, so work in progress is never overwritten. The history lives in the session log, so it survives a page reload and a DSH restart.
 - **Click › / ‹** — when the chips do not fit, the row scrolls sideways. The right arrow jumps to the last suggestion, the left arrow jumps back to the first. Each arrow only appears when there really is more content in that direction; the scrollbar itself stays hidden.
 - **Hover, then click ×** — hides the row for the current turn. `Esc` does the same. While a right arrow is showing (more chips to the right), the `×` stays out of the way — the two share the same spot — and comes back once the row is scrolled to the end.
 
@@ -54,7 +55,9 @@ Every release and what changed in it: [CHANGELOG.md](CHANGELOG.md) (Chinese: [CH
 | --- | --- | --- |
 | Host | `index.js` | Keeps the completed turn's user/assistant text per session, calls the model once after `turn/end` (`reason.kind === "completed"`), appends `plugin:dsh-follow-up-prompts/ready` (marked `ignorable`) to the session log. |
 | Host | `index.js` | Folds that event into the `followUpPrompts` projection, which is what the client reads. |
+| Host | `index.js` | A separate `promptHistory` projection folds the text a human sent in the session, which backs `↑` / `↓` recall; it is independent of the suggestions, so recall keeps working when suggestions are unavailable. |
 | Client | `client.js` | Renders the chips in `conversation.input.dock` (order 30), using theme tokens only. |
+| Client | `client.js` | Listens for `↑` / `↓` on `document` (bubble phase, so keys already consumed by a menu or an IME are left alone) and writes the recalled text through `setDraft`. |
 
 Details:
 
@@ -67,6 +70,7 @@ Details:
 - Subagent sessions are skipped.
 - On `turn/start` the previous row is cleared and any in-flight request is aborted, so stale suggestions never flash back.
 - If the model returns something unparsable, the row simply does not appear.
+- Prompt history keeps only plain text from `user/message` events whose source is a human: tool output, subagents and injected messages are skipped, bare commands such as `/compact` are skipped too (ones with arguments are kept). Entries are de-duplicated by exact text, keeping the latest occurrence, and capped at 50.
 
 ## Compatibility and self-checks
 

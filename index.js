@@ -116,6 +116,19 @@ function viewOf(state) {
 /** projection key，Client 通过 useProjection('followUpPrompts') 读取。 */
 const PROJECTION_KEY = 'followUpPrompts'
 /**
+ * 输入历史的 projection key，Client 通过 useProjection('promptHistory') 读取。
+ *
+ * 与建议视图分开注册：建议每轮整体重写，历史只增不删，塞进同一个 key 会让
+ * 任何一侧的变化都惊动另一侧。
+ */
+const HISTORY_KEY = 'promptHistory'
+/** 历史最多保留的条数：够翻回几十条，又不会让每条 checkpoint 都变胖。 */
+const HISTORY_LIMIT = 50
+/** 历史文本总量上限：超大粘贴只留最近一条，不让整份历史跟着日志走。 */
+const HISTORY_TOTAL_CHARS = 100_000
+/** Client 读不到历史时的空列表；固定引用，避免被误判成变化。 */
+const NO_TEXTS = Object.freeze([])
+/**
  * 自定义 durable 事件类型。
  *
  * DSH 的持久化层只接受两类事件：核心白名单内的类型，或者带 `ignorable: true`
@@ -331,6 +344,56 @@ export function apply(ctx, config) {
       void handle?.dispose()
     }
   }, 'follow-up-prompts: projection')
+
+  /**
+   * 输入历史：把「真人发出去的每句话」折叠成一份只读列表，供 Client 用 ↑/↓ 翻找。
+   *
+   * 数据必须存在会话日志里（而不是 Client 内存里）：刷新页面、重启 DSH 之后
+   * 历史仍然在，才算「之前发过的话」。它也不依赖写入面——折叠的是别人已经写进
+   * 日志的 `user/message`，所以写入面不可用时历史照常可用。
+   */
+  const history = ctx.effect(() => {
+    let handle
+    let disposed = false
+    void ctx.sessionProjections
+      .register({
+        key: HISTORY_KEY,
+        stateSchema: { parse: (value) => value },
+        init: () => ({ texts: [] }),
+        apply: (state, event) => {
+          // 其余事件一律原样返回：投影只在引用变化时才重算视图。
+          if (event?.type !== 'user/message') return state
+          // 工具、子会话、系统注入都不是用户敲进来的，翻出来也发不出去。
+          if (event.data?.source?.kind !== 'user') return state
+          const text = historyTextOf(event.data.content)
+          if (text === '') return state
+          const texts = Array.isArray(state.texts) ? state.texts : NO_TEXTS
+          const next = pushHistory(texts, text)
+          if (next === texts) return state
+          return { ...state, texts: next }
+        },
+        wire: {
+          viewSchema: { parse: (value) => value },
+          view: historyViewOf,
+        },
+        // 首次发布；以后改结构（比如加时间戳）再递增。
+        stateVersion: 1,
+      })
+      .then(
+        (value) => {
+          handle = value
+          if (disposed) void value.dispose()
+        },
+        (error) => {
+          debug('history/failed', describe(error))
+          // key 冲突等注册失败只影响历史翻找，不打断会话。
+        },
+      )
+    return () => {
+      disposed = true
+      void handle?.dispose()
+    }
+  }, 'follow-up-prompts: history projection')
 
   const onEvent = (session, event) => {
     if (event === null || typeof event !== 'object') return
@@ -617,6 +680,7 @@ export function apply(ctx, config) {
   ctx.on('session/event', onEvent)
   // projection 注册依赖 effect 清理，这里只保证 effect 被引用以免被裁剪。
   void projection
+  void history
 }
 
 /** 从会话缓存的请求头里读出模型路由。 */
@@ -645,6 +709,51 @@ function textOf(content) {
     }
   }
   return parts.join('\n\n').trim()
+}
+
+/**
+ * 一条历史候选：只收真人能再次发送的整句文本。
+ *
+ * 纯命令（`/compact`、`/goal` 不带参数）回填到输入框没有意义：下一次回车会被
+ * 当成待发送指令，而不是「继续把这句话说完」。带参数的（`/goal 改一下`）照常收录。
+ */
+function historyTextOf(content) {
+  const text = textOf(content)
+  if (text === '') return ''
+  if (/^\/[^\s/]+$/.test(text)) return ''
+  return text
+}
+
+/** 历史视图：texts 引用不变就复用对象，避免每次事件都把整份历史推给 Client。 */
+let historyViewSource
+let historyView
+function historyViewOf(state) {
+  const texts = Array.isArray(state?.texts) ? state.texts : NO_TEXTS
+  if (historyViewSource === texts) return historyView
+  historyViewSource = texts
+  historyView = { texts }
+  return historyView
+}
+
+/**
+ * 把一条新文本折进历史：置顶、去重（保留最近一次）、限量。
+ *
+ * 返回原数组表示没有变化——投影契约要求不关心的事件返回同一引用。
+ */
+function pushHistory(texts, text) {
+  if (texts[0] === text) return texts
+  const next = [text]
+  let chars = text.length
+  for (const older of texts) {
+    if (next.length >= HISTORY_LIMIT) break
+    if (older === text) continue
+    if (chars + older.length > HISTORY_TOTAL_CHARS) break
+    next.push(older)
+    chars += older.length
+  }
+  // 重发一条旧内容时 next 一定以 text 开头；这里兜住「重建后完全一样」的边界。
+  if (next.length === texts.length && next.every((entry, index) => entry === texts[index])) return texts
+  return next
 }
 
 /**

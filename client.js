@@ -19,6 +19,10 @@ window.__ModuleLoader__.load({
     const NS = 'follow-up-prompts'
     /** 与 Host 半保持一致：读取建议的 projection key。 */
     const PROJECTION_KEY = 'followUpPrompts'
+    /** 与 Host 半保持一致：读取输入历史的 projection key。 */
+    const HISTORY_KEY = 'promptHistory'
+    /** 没有历史时的空列表；固定引用，避免每帧都当成新数组。 */
+    const EMPTY_TEXTS = Object.freeze([])
     /** 卡片上最多显示的字符数，超出截断成省略号，完整文案交给悬停浮层。 */
     const MAX_CARD_CHARS = 40
     /** 悬停多久后弹出浮层，避免鼠标划过时闪一下。 */
@@ -108,6 +112,21 @@ window.__ModuleLoader__.load({
       const chars = Array.from(text)
       if (chars.length <= MAX_CARD_CHARS) return text
       return `${chars.slice(0, MAX_CARD_CHARS).join('')}…`
+    }
+
+    /**
+     * 输入框是不是空的（可以进入历史翻找）。
+     *
+     * DOM 的 `textContent` 是最终判据：它跟着最后一次击键即时更新，而 React
+     * 状态可能还差一帧；有 `@` 引用 chip 时 textContent 也非空。占位符是
+     * contenteditable 的兄弟节点，不会算进来。
+     */
+    function composerEmpty(editable, live) {
+      const text = typeof editable?.textContent === 'string' ? editable.textContent : ''
+      if (text.trim() !== '') return false
+      if (live.draft !== '') return false
+      if (live.occurrences > 0) return false
+      return true
     }
 
     /** 向上箭头。 */
@@ -207,6 +226,16 @@ window.__ModuleLoader__.load({
           ? projection.unavailable
           : null
 
+      /**
+       * 本会话已发送的文本（新→旧），由 Host 折叠。
+       *
+       * 历史挂在会话日志上，刷新页面、重启 DSH 之后仍在；与建议视图相互独立，
+       * 建议不可用（写入面失效）时历史照常可翻。
+       */
+      const history = typeof useProjection === 'function' ? useProjection(HISTORY_KEY) : undefined
+      const historyTexts =
+        history && Array.isArray(history.texts) && history.texts.length > 0 ? history.texts : EMPTY_TEXTS
+
       /** 用户主动收起的轮次：`{ sessionId, turn }`。 */
       const [dismissed, setDismissed] = useState(null)
       /** 等待输入框同步后直接发送的请求：`{ prompt, baseline, stash }`。 */
@@ -235,6 +264,10 @@ window.__ModuleLoader__.load({
       const restoreRef = useRef(null)
       /** 等宿主回到可以改草稿的阶段再挂回去的附件 id；null 表示没有待挂回的附件。 */
       const pendingAttachmentsRef = useRef(null)
+      /** 历史翻找的下标：null 表示不在历史模式里，数字是 `texts` 的下标（0 最新）。 */
+      const historyAt = useRef(null)
+      /** 挂在 document 上的监听只注册一次，这里放它每次按键要读的最新值。 */
+      const historyLive = useRef({ texts: EMPTY_TEXTS, draft: '', occurrences: 0 })
 
       const hidden = dismissed !== null && dismissed.sessionId === sessionId && dismissed.turn === turn
       /** 右侧还有未展示的建议时，收起按钮与 › 抢同一个格子，先把收起按钮藏起来。 */
@@ -270,6 +303,96 @@ window.__ModuleLoader__.load({
           document.removeEventListener('keydown', onKeyDown)
         }
       }, [hidden, dismiss])
+
+      // 每个渲染把最新值放进 ref：document 监听只挂一次，按键时读到的必须是最新状态。
+      useEffect(() => {
+        historyLive.current = {
+          texts: historyTexts,
+          draft: typeof draft === 'string' ? draft : '',
+          occurrences: Array.isArray(occurrences) ? occurrences.length : 0,
+        }
+      })
+
+      // 换会话、客户端重挂载、开始新一轮时，历史翻找都从头开始（不跨会话串话）。
+      useEffect(() => {
+        historyAt.current = null
+      }, [sessionId, running])
+
+      // 进入发送锁定/裁决阶段时退出历史模式，避免回填的文本在下一个阶段被误发。
+      useEffect(() => {
+        if (typeof phase === 'string' && phase !== 'plain') historyAt.current = null
+      }, [phase])
+
+      /**
+       * ↑/↓ 翻找已发送文本。
+       *
+       * 监听挂在 document 上（冒泡阶段）：输入法的 keymap 只在自己处理按键时
+       * `preventDefault`，菜单展开时事件已被消费（`defaultPrevented`），其余情况
+       * 我们在默认动作之前接住，拦掉原生光标移动。
+       *
+       * 进入条件刻意保守：空草稿、无选中、无修饰键、不在组合输入、输入框有焦点。
+       * 一旦进入历史模式就只看下标、不再看光标位置；任何编辑动作都会退出。
+       */
+      useEffect(() => {
+        if (typeof document === 'undefined' || typeof inputActions?.setDraft !== 'function') return undefined
+        const onKeyDown = (event) => {
+          const key = typeof event.key === 'string' ? event.key : ''
+          if (key !== 'ArrowUp' && key !== 'ArrowDown') {
+            // 任何编辑动作都退出历史模式：下一次 ↑ 从最新一条重新开始。
+            if (key === 'Enter' || key === 'Backspace' || key === 'Delete' || key === 'Escape' || key.length === 1) {
+              historyAt.current = null
+            }
+            return
+          }
+          // 带修饰键的方向键是「跳到开头/结尾」等原生操作，留给编辑器。
+          if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
+          if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+          const target = event.target
+          const editable =
+            target !== null && target !== undefined && typeof target.closest === 'function'
+              ? target.closest('[data-composer-input]')
+              : null
+          if (editable === null) return
+          const live = historyLive.current
+          const texts = live.texts
+          if (!Array.isArray(texts) || texts.length === 0) return
+          const at = historyAt.current
+          // 不在历史模式时：↑ 需要空草稿才进入；↓ 只是普通光标移动。
+          if (at === null && (key === 'ArrowDown' || !composerEmpty(editable, live))) return
+          const selection =
+            typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null
+          // 选中一段文字时方向键是「取消选择」，不翻历史。
+          if (selection !== null && selection !== undefined && selection.isCollapsed === false) return
+
+          event.preventDefault()
+          if (key === 'ArrowUp') {
+            // 到最老一条就停住，不循环：再按也不会跳回最新。
+            const next = at === null ? 0 : Math.min(at + 1, texts.length - 1)
+            historyAt.current = next
+            inputActions.setDraft(texts[next])
+            return
+          }
+          // 最新一条再往下：回到空输入框并退出历史模式。
+          const next = at - 1
+          if (next < 0) {
+            historyAt.current = null
+            inputActions.setDraft('')
+            return
+          }
+          historyAt.current = next
+          inputActions.setDraft(texts[next])
+        }
+        // 组合输入（IME）开始时退出：拼音上屏不该被当成「继续翻历史」。
+        const onCompositionStart = () => {
+          historyAt.current = null
+        }
+        document.addEventListener('keydown', onKeyDown)
+        document.addEventListener('compositionstart', onCompositionStart, true)
+        return () => {
+          document.removeEventListener('keydown', onKeyDown)
+          document.removeEventListener('compositionstart', onCompositionStart, true)
+        }
+      }, [inputActions])
 
       /** 重新测量两端是否还有未展示的建议。 */
       const measure = useCallback(() => {
@@ -583,6 +706,8 @@ window.__ModuleLoader__.load({
 
       const fill = useCallback(
         (prompt) => {
+          // 点卡片是另一条入口：退出历史模式，免得下一次 ↑ 接在旧下标上。
+          historyAt.current = null
           inputActions.setDraft(prompt)
         },
         [inputActions],

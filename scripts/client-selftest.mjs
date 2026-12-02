@@ -11,12 +11,21 @@ globalThis.window = {
   addEventListener() {},
   removeEventListener() {},
   requestAnimationFrame: (fn) => setTimeout(fn, 0),
+  // 没有选中文本：方向键翻历史的前提。
+  getSelection: () => ({ isCollapsed: true, rangeCount: 0 }),
 }
+/** document 级监听的落点：组件把 keydown 挂在 document 上，这里记下来手动派发。 */
+const docListeners = new Map()
 globalThis.document = {
   hidden: false,
   body: {},
-  addEventListener() {},
-  removeEventListener() {},
+  addEventListener(type, fn) {
+    if (!docListeners.has(type)) docListeners.set(type, new Set())
+    docListeners.get(type).add(fn)
+  },
+  removeEventListener(type, fn) {
+    docListeners.get(type)?.delete(fn)
+  },
 }
 globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
 globalThis.cancelAnimationFrame = () => {}
@@ -157,16 +166,21 @@ function makeHost({ doc, attachments = [], phase = 'plain', occurrences = [] }) 
 }
 
 let props = null
-function mount(host, projection) {
+function mount(host, projection, history) {
   props = {
     sessionId: 's1',
     t: (key) => key,
     inputActions: host.inputActions,
     useInput: (sel) => sel(host.state),
     useSession: (sel) => sel({ running: false }),
-    useProjection: (key) => (key === 'followUpPrompts' ? projection : undefined),
+    useProjection: (key) =>
+      key === 'followUpPrompts' ? projection : key === 'promptHistory' ? history : undefined,
   }
   hooks = []
+  // 重挂载前先跑上一轮的清理：document 监听不清掉，派发时会同时命中旧闭包。
+  for (const cleanup of cleanups.values()) {
+    if (typeof cleanup === 'function') cleanup()
+  }
   cleanups.clear()
   scheduled = false
   renderOnce()
@@ -326,6 +340,126 @@ log('F 附件等宿主可写再挂回')
   const add = host.calls.filter(([n]) => n === 'addAttachments').at(-1)
   assert.deepEqual(add, ['addAttachments', ['a1', 'a2']], 'attachments restored once host is writable')
   console.log('ok: 附件在可写阶段挂回')
+}
+
+// G. ↑/↓ 翻找已发送文本
+log('G 历史翻找')
+{
+  /** 输入框 DOM 桩：textContent 决定“空不空”，closest 认得 composer 选择器。 */
+  function composerStub(text = '', phase = 'plain') {
+    const node = {
+      textContent: text,
+      dataset: { phase },
+      closest(selector) {
+        return selector === '[data-composer-input]' ? node : null
+      },
+    }
+    return node
+  }
+  function keyEvent(key, target, extra = {}) {
+    return {
+      key,
+      target,
+      defaultPrevented: false,
+      isComposing: false,
+      keyCode: 0,
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      preventDefault() {
+        this.defaultPrevented = true
+      },
+      ...extra,
+    }
+  }
+  const press = (key, target, extra) => {
+    const event = keyEvent(key, target, extra)
+    for (const fn of docListeners.get('keydown') ?? []) fn(event)
+    return event
+  }
+  const lastDraft = (host) => {
+    const call = host.calls.filter(([n]) => n === 'setDraft').at(-1)
+    return call === undefined ? undefined : call[1]
+  }
+
+  const history = { texts: ['最近一条', '上一条'] }
+  const quiet = { turn: 0, items: [], createdAt: 0, unavailable: null }
+  const host = makeHost({ doc: { text: '', references: [] } })
+  const composer = composerStub('')
+  mount(host, quiet, history)
+  host.calls.length = 0
+
+  let event = press('ArrowUp', composer)
+  assert.equal(lastDraft(host), '最近一条', 'empty draft + up recalls the newest')
+  assert.ok(event.defaultPrevented, 'up is consumed so the caret does not also move')
+
+  press('ArrowUp', composer)
+  assert.equal(lastDraft(host), '上一条', 'second up goes one step older')
+  press('ArrowUp', composer)
+  assert.equal(lastDraft(host), '上一条', 'oldest entry stays put, no wrap-around')
+  assert.equal(host.calls.filter(([n]) => n === 'setDraft').length, 3, 'bounds: recalled in place')
+
+  press('ArrowDown', composer)
+  assert.equal(lastDraft(host), '最近一条', 'down goes back towards the newest')
+  const exit = press('ArrowDown', composer)
+  assert.equal(lastDraft(host), '', 'down past the newest clears the input')
+  assert.ok(exit.defaultPrevented, 'the exiting down is still consumed')
+
+  composer.textContent = ''
+  host.calls.length = 0
+  press('ArrowDown', composer)
+  assert.equal(host.calls.filter(([n]) => n === 'setDraft').length, 0, 'down on empty input does nothing')
+
+  // 有内容时不进入历史，也不拦原生光标移动。
+  composer.textContent = '正在写的内容'
+  event = press('ArrowUp', composer)
+  assert.equal(event.defaultPrevented, false, 'non-empty draft keeps the native caret move')
+  assert.equal(host.calls.filter(([n]) => n === 'setDraft').length, 0)
+
+  // 编辑动作退出历史模式：下一次 ↑ 从最新一条重新开始。
+  composer.textContent = ''
+  press('ArrowUp', composer)
+  assert.equal(lastDraft(host), '最近一条')
+  press('a', composer)
+  composer.textContent = 'a'
+  const afterEdit = press('ArrowUp', composer)
+  assert.equal(afterEdit.defaultPrevented, false, 'after editing, up is not consumed anymore')
+
+  // 菜单展开时 keymap 已消费事件。
+  composer.textContent = ''
+  host.calls.length = 0
+  event = press('ArrowUp', composer, { defaultPrevented: true })
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(host.calls.filter(([n]) => n === 'setDraft').length, 0, 'menu-consumed arrow is left alone')
+
+  // 修饰键、组合输入、选中文本都不翻历史。
+  host.calls.length = 0
+  press('ArrowUp', composer, { shiftKey: true })
+  press('ArrowUp', composer, { isComposing: true })
+  press('ArrowUp', { closest: () => null })
+  const previousSelection = globalThis.window.getSelection
+  globalThis.window.getSelection = () => ({ isCollapsed: false, rangeCount: 1 })
+  press('ArrowUp', composer)
+  globalThis.window.getSelection = previousSelection
+  assert.equal(host.calls.filter(([n]) => n === 'setDraft').length, 0, 'guards hold')
+
+  // 建议条不可用/隐藏时历史照常可用：监听不依赖 dock 是否渲染。
+  const hiddenHost = makeHost({ doc: { text: '', references: [] } })
+  mount(hiddenHost, { turn: 0, items: [], createdAt: 0, unavailable: { reason: 'x' } }, history)
+  hiddenHost.calls.length = 0
+  const hiddenComposer = composerStub('')
+  press('ArrowUp', hiddenComposer)
+  assert.equal(lastDraft(hiddenHost), '最近一条', 'history works while the suggestion bar is unavailable')
+
+  // 空历史时什么都不做。
+  const emptyHost = makeHost({ doc: { text: '', references: [] } })
+  mount(emptyHost, quiet, { texts: [] })
+  emptyHost.calls.length = 0
+  press('ArrowUp', composerStub(''))
+  assert.equal(emptyHost.calls.filter(([n]) => n === 'setDraft').length, 0, 'no history: no interception')
+
+  console.log('ok: ↑/↓ 翻找、边界与守卫')
 }
 
 console.log('\nALL PASSED')

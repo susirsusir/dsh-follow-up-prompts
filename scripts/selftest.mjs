@@ -46,6 +46,7 @@ const CASES = [
   'combine-invalid',
   'combine-cap',
   'restart-clear',
+  'history',
 ]
 /**
  * 每个用例的模型目录与插件配置。
@@ -117,7 +118,8 @@ function makeHarness(mode) {
   const cleared = []
   const calls = { llm: 0, list: 0 }
   const results = { prepared: undefined, options: undefined }
-  let projectionSpec
+  /** key → 投影定义；插件现在注册两个（建议 + 输入历史）。 */
+  const projectionSpecs = new Map()
 
   const scenario = SCENARIOS[mode] ?? {}
   const models = scenario.models ?? [{ id: 'test' }]
@@ -199,7 +201,7 @@ function makeHarness(mode) {
     },
     sessionProjections: {
       register(spec) {
-        projectionSpec = spec
+        projectionSpecs.set(spec.key, spec)
         return Promise.resolve({ dispose() {} })
       },
     },
@@ -235,7 +237,23 @@ function makeHarness(mode) {
     for (const handler of handlers) handler(session, event)
   }
 
-  return { ctx, config, sessionModel, fire, warns, committed, cleared, calls, results, get projectionSpec() { return projectionSpec } }
+  return {
+    ctx,
+    config,
+    sessionModel,
+    fire,
+    warns,
+    committed,
+    cleared,
+    calls,
+    results,
+    get projectionSpec() {
+      return projectionSpecs.get('followUpPrompts')
+    },
+    specOf(key) {
+      return projectionSpecs.get(key)
+    },
+  }
 }
 
 /** 一轮对话需要的最小事件序列；模型按用例可换，其余固定。 */
@@ -426,6 +444,34 @@ async function runCase(name) {
     check('合并最多两条且排在最前', prompts.slice(0, 2).join('|') === '提交推送并补单测|补单测并更新文档')
     check('单条保底三条随后', prompts.slice(2).join('|') === '提交并推送这次改动|补上缺失的单测|更新文档')
     check('第四条单条被挤掉', !prompts.includes('先跑一次自检'))
+  }
+
+  if (name === 'history') {
+    const spec = harness.specOf('promptHistory')
+    check('注册了输入历史投影', spec !== undefined)
+    const fold = (state, text, kind = 'user') =>
+      spec.apply(state, { type: 'user/message', data: { source: { kind }, content: [{ type: 'text', text }] } })
+    let state = spec.init({ id: 'selftest' })
+    check('初始为空', Array.isArray(state.texts) && state.texts.length === 0)
+    state = fold(state, '第一条')
+    state = fold(state, '第二条')
+    check('新消息置顶', state.texts[0] === '第二条' && state.texts[1] === '第一条')
+    const again = fold(state, '第二条')
+    check('最新一条重复时返回同一引用', again === state)
+    const repeated = fold(state, '第一条')
+    check('重发旧内容时置顶去重', repeated.texts.join('|') === '第一条|第二条')
+    check('工具消息不进历史', fold(state, '工具注入', 'tool') === state)
+    check('纯命令不进历史', fold(state, '/compact') === state)
+    check('带参数命令照常收录', fold(state, '/goal 改一下文档').texts[0] === '/goal 改一下文档')
+    const view = spec.wire.view(state)
+    check('视图带 texts', Array.isArray(view.texts) && view.texts.length === 2)
+    check('内容未变时复用视图引用', spec.wire.view(state) === view)
+    check('状态变化后视图跟着变', spec.wire.view(repeated) !== view)
+    let big = spec.init({ id: 'selftest' })
+    for (let i = 0; i < 60; i += 1) big = fold(big, `第${i}条`)
+    check('最多保留 50 条', big.texts.length === 50)
+    check('留下的是最近 50 条', big.texts[0] === '第59条' && big.texts[49] === '第10条')
+    check('历史与建议各自注册、互不影响', harness.projectionSpec !== undefined && spec.key === 'promptHistory')
   }
 
   const failed = assertions.filter((assertion) => !assertion.ok)
