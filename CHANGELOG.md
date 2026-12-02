@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
 ### Added
 
 - **Combined suggestions.** After the single instructions, the model may add up to two chips that merge two or three of them into one instruction (e.g. "补测试后提交推送"), for steps that can genuinely be done together. Each combined chip lists the singles it merges in a new optional `combines` field; a merge that is not a real one — too few parents, out-of-range or repeated indexes, a parent that was trimmed away — is dropped instead of shown.
