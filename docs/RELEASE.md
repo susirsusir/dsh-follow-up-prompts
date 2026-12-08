@@ -54,7 +54,7 @@ npm run canary      # 只读扫描会话日志，确认写入的事件不会让�
 ## 3. 打包并核对内容
 
 ```bash
-rm -f dsh-follow-up-prompts-<版本>.tgz
+rm -f dsh-follow-up-prompts-*.tgz
 npm pack
 tar -tzf dsh-follow-up-prompts-<版本>.tgz
 ```
@@ -69,6 +69,8 @@ shasum -a 256 dsh-follow-up-prompts-<版本>.tgz    # Linux 用 sha256sum
 ```
 
 > `.gitignore` 里是 `*.tgz`，打包产物不入库，别 `git add`。
+>
+> 上面的 `rm` 用通配符而不是 `rm -f dsh-follow-up-prompts-<版本>.tgz`：产物被 git 忽略，按版本号删只清本次的同名文件，历次发版的旧包会一直堆在仓库根目录（曾攒下 12 个、1.3 MB）。通配一次清空，目录里始终只有本次这一份。
 
 ## 4. 提交
 
