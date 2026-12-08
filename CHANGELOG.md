@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
+### Added
+
+- **Failed turns get suggestions too.** A turn that ends with an upstream error (5xx, dropped connection) now shows chips as well, but the prompt asks for recovery steps — retry, find the cause, take another route — instead of a bare "continue". Empty retries without a user request, and turns the user aborted, stay silent.
+- **The model sees what the turn actually did.** The request now carries a tool activity block: one line per call (tool name plus an argument digest), with `(failed)` on the one that failed; at most 40 calls and 1000 characters. The model can avoid suggesting work that already happened instead of guessing from the answer text alone.
+- **No chip while a question is open.** The row reads DSH's `userQuestions` projection and steps aside whenever a question card is still live — including the case where the agent already continued after a timeout but the card can still be answered. It comes back once the question settles.
+
+### Changed
+
+- **Prompt length now follows the language.** At most 16 Chinese characters or 40 English ones for a single suggestion (30 / 40 for a combined one), replacing the flat "under 40 characters" — a 40-character Chinese chip never fits on the card.
+
+
 ## [1.3.0] - 2026-12-02
 
 ### Added

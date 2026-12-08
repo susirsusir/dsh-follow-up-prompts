@@ -166,7 +166,7 @@ function makeHost({ doc, attachments = [], phase = 'plain', occurrences = [] }) 
 }
 
 let props = null
-function mount(host, projection, history) {
+function mount(host, projection, history, questions) {
   props = {
     sessionId: 's1',
     t: (key) => key,
@@ -174,7 +174,13 @@ function mount(host, projection, history) {
     useInput: (sel) => sel(host.state),
     useSession: (sel) => sel({ running: false }),
     useProjection: (key) =>
-      key === 'followUpPrompts' ? projection : key === 'promptHistory' ? history : undefined,
+      key === 'followUpPrompts'
+        ? projection
+        : key === 'promptHistory'
+          ? history
+          : key === 'userQuestions'
+            ? questions
+            : undefined,
   }
   hooks = []
   // 重挂载前先跑上一轮的清理：document 监听不清掉，派发时会同时命中旧闭包。
@@ -460,6 +466,23 @@ log('G 历史翻找')
   assert.equal(emptyHost.calls.filter(([n]) => n === 'setDraft').length, 0, 'no history: no interception')
 
   console.log('ok: ↑/↓ 翻找、边界与守卫')
+}
+
+// I. 正在问用户：建议条让位给问题卡
+log('I 正在问用户')
+{
+  const host = makeHost({ doc: { text: '', references: [] } })
+  mount(host, projection, undefined, {
+    active: [{ callId: 'q1', questions: [{ id: 'q1', question: '选哪个？' }], state: 'open' }],
+    settled: [],
+  })
+  assert.equal(tree, null, 'suggestion bar hidden while a question is open')
+
+  // 问题已答完：建议照常出现。
+  const answered = makeHost({ doc: { text: '', references: [] } })
+  mount(answered, projection, undefined, { active: [], settled: [{ callId: 'q1', answers: [] }] })
+  assert.ok(findByClass(tree, 'nsx-card') !== null, 'suggestions come back after the question settles')
+  console.log('ok: 问用户时隐藏、答完后恢复')
 }
 
 console.log('\nALL PASSED')

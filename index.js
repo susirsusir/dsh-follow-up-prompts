@@ -1,7 +1,7 @@
 /**
- * Host 半：在一轮对话结束（turn/end 且 reason 为 completed）后，调用一次模型，
- * 让模型给出「下一步可以发送的指令」，并把结果作为自定义 durable 事件写入会话日志，
- * 由同名 projection 折叠成 Client 可直接读取的视图数据。
+ * Host 半：在一轮对话结束时（turn/end，原因为 completed 或 error）调用一次模型，
+ * 让模型看着本轮的请求、工具轨迹与答复给出「下一步可以发送的指令」，并把结果作为
+ * 自定义 durable 事件写入会话日志，由同名 projection 折叠成 Client 可直接读取的视图数据。
  */
 
 import { appendFileSync } from 'node:fs'
@@ -193,6 +193,10 @@ const MAX_COMBINED_SUGGESTIONS = 2
 const MAX_PROMPT_CHARS = 80
 const USER_EXCERPT_CHARS = 2_000
 const ASSISTANT_EXCERPT_CHARS = 4_000
+/** 本轮工具轨迹：最多记多少次调用、单条摘要多长、整段摘录多长。 */
+const TOOL_ACTIVITY_LIMIT = 40
+const TOOL_DIGEST_CHARS = 60
+const ACTIVITY_EXCERPT_CHARS = 1_000
 
 /**
  * 写入面守卫：`publicationEntry` 与 `commit` 是 DSH 的内部方法，没有对外契约，
@@ -249,12 +253,14 @@ const SYSTEM_PROMPT = [
   'You suggest the next instructions a user may want to send after an assistant turn.',
   '',
   'Rules:',
-  '- Read the user request and the assistant answer below.',
+  '- Read the user request, the tool activity and the assistant answer below.',
   '- Each suggestion is one complete instruction the user can send as-is: what the user reads is exactly what gets sent.',
-  '- Start with a verb, keep it under 40 characters, and write it in the same language as the user request.',
-  '- Never repeat the previous request, never restate what was just completed, never add explanations.',
+  '- Match the language of the user request. A single Chinese suggestion must be at most 16 characters; a single English one at most 40.',
+  '- Start with a verb. Never repeat the previous request, never restate what was just completed, never add explanations.',
+  '- Use the tool activity to avoid what this turn already did; suggest a genuinely different next step.',
   '- Return 2 or 3 distinct single suggestions, ordered by how likely the user wants them next.',
-  '- If two or three of them could be carried out in one instruction, also return up to two combined suggestions that name both actions concretely; skip a merge that reads awkwardly or contradicts itself (pushing versus not pushing, option A versus option B).',
+  '- If the turn failed, suggest concrete recovery steps (retry, find the cause, work around it). Never a bare "continue".',
+  '- If two or three of them could be carried out in one instruction, also return up to two combined suggestions that name both actions concretely; skip a merge that reads awkwardly or contradicts itself (pushing versus not pushing, option A versus option B). A combined suggestion may run longer than a single one, but stay within 30 Chinese characters or 40 English ones.',
   '- "combines" lists the zero-based positions of the single suggestions a combined one merges.',
   '- Do not deliberate: emit the JSON object immediately, with no analysis, no plan, no commentary.',
   '- Reply with JSON only: {"suggestions":[{"prompt":"..."},{"prompt":"...","combines":[0,2]}]}',
@@ -282,7 +288,16 @@ export function apply(ctx, config) {
   const stateOf = (session) => {
     let state = states.get(session)
     if (state === undefined) {
-      state = { turn: 0, route: undefined, user: '', assistant: '', busy: false, controller: undefined }
+      state = {
+        turn: 0,
+        route: undefined,
+        user: '',
+        assistant: '',
+        tools: [],
+        toolsDropped: 0,
+        busy: false,
+        controller: undefined,
+      }
       states.set(session, state)
     }
     return state
@@ -431,6 +446,8 @@ export function apply(ctx, config) {
       state.turn = Number(data?.turn) || 0
       state.user = ''
       state.assistant = ''
+      state.tools = []
+      state.toolsDropped = 0
       // 新一轮开始时取消上一轮还在路上的请求，并清空旧建议，避免结束时闪回上一条。
       // 清空必须无条件写：进程重启后内存里没有「上一轮有建议」的标记，而投影可能
       // 还留着上一轮的卡片，那一轮结束时就会先闪回旧建议再换成新的。
@@ -446,6 +463,42 @@ export function apply(ctx, config) {
           report(session, `clear:${describe(error)}`, `清空上一轮建议失败：${describe(error)}`)
         }
       }, 0)
+      return
+    }
+
+    if (type === 'tool/call') {
+      const state = stateOf(session)
+      if (state.tools.length >= TOOL_ACTIVITY_LIMIT) {
+        // 轨迹只是给模型看「做了什么」，超出的只记数量，不把整轮工具日志搬进请求。
+        state.toolsDropped += 1
+        return
+      }
+      state.tools.push({
+        callId: typeof data?.callId === 'string' ? data.callId : '',
+        name: typeof data?.name === 'string' && data.name !== '' ? data.name : 'tool',
+        digest: toolDigest(data?.arguments),
+        failed: false,
+      })
+      return
+    }
+
+    if (type === 'tool/result') {
+      // 只关心失败：建议模型需要知道哪一步没成，成功的调用名已经足够。
+      const failed = data?.message?.isError === true || data?.error !== undefined
+      if (!failed) return
+      const state = stateOf(session)
+      const callId =
+        typeof data?.message?.toolCallId === 'string'
+          ? data.message.toolCallId
+          : typeof data?.message?.source?.callId === 'string'
+            ? data.message.source.callId
+            : ''
+      for (let index = state.tools.length - 1; index >= 0; index -= 1) {
+        if (callId === '' || state.tools[index].callId === callId) {
+          state.tools[index].failed = true
+          break
+        }
+      }
       return
     }
 
@@ -467,24 +520,34 @@ export function apply(ctx, config) {
 
     if (type !== 'turn/end') return
 
-    const reason = data?.reason?.kind
+    const reasonKind = data?.reason?.kind
     const state = stateOf(session)
+    const turn = Number(data?.turn) || state.turn
     const snapshot = {
-      turn: Number(data?.turn) || state.turn,
+      turn,
+      kind: reasonKind === 'error' ? 'error' : 'completed',
+      error: errorTextOf(data),
       user: state.user,
       assistant: state.assistant,
+      activity: activityText(state),
     }
-    // 只有正常完成且确实有助手输出才给建议。
-    if (reason !== 'completed') {
-      debug('skip/reason', { turn: snapshot.turn, reason })
+    // 用户主动打断（aborted）不给建议：那是「我刚才想换话题」，不是「下一步做什么」。
+    if (reasonKind !== 'completed' && reasonKind !== 'error') {
+      debug('skip/reason', { turn, reason: reasonKind })
       return
     }
-    if (snapshot.assistant.trim() === '') {
-      debug('skip/empty-assistant', { turn: snapshot.turn })
+    // 失败轮至少要有用户请求可谈；没有的多半是一次空重试，建议只会是空话。
+    if (snapshot.kind === 'error' && snapshot.user.trim() === '') {
+      debug('skip/error-without-request', { turn })
+      return
+    }
+    // 正常完成但没有任何助手输出，说明这一轮什么也没做，建议只会是空话。
+    if (snapshot.kind === 'completed' && snapshot.assistant.trim() === '') {
+      debug('skip/empty-assistant', { turn })
       return
     }
     if (session.header?.origin === 'subagent') {
-      debug('skip/subagent', { turn: snapshot.turn })
+      debug('skip/subagent', { turn })
       return
     }
     // append 在发布边界内会被拒绝，所以先让出一拍再做外部调用。
@@ -528,10 +591,13 @@ export function apply(ctx, config) {
     }
     debug('suggest/start', {
       turn: snapshot.turn,
+      kind: snapshot.kind,
       route,
       target,
       userChars: snapshot.user.length,
       assistantChars: snapshot.assistant.length,
+      activityChars: snapshot.activity.length,
+      errorChars: snapshot.error.length,
     })
 
     const controller = new AbortController()
@@ -867,11 +933,67 @@ function cheapestEffort(reasoning) {
   return typeof first === 'string' ? first : undefined
 }
 
-/** 构造给模型的提示词：用户请求 + 助手回答摘要。 */
+/**
+ * 构造给模型的提示词：用户请求 + 本轮工具轨迹 + 失败原因 + 助手回答摘要。
+ *
+ * 轨迹是这一轮真正做过的事（调了哪些工具、有没有失败）。没有它，模型只能从
+ * 答复文本里猜下一步，容易建议已经做完的事；有了它才能提出「不重复上一步、
+ * 接着往下走」的建议。
+ */
 function buildPrompt(snapshot) {
-  const user = clip(snapshot.user, USER_EXCERPT_CHARS)
-  const assistant = clip(snapshot.assistant, ASSISTANT_EXCERPT_CHARS)
-  return ['<user_request>', user, '</user_request>', '', '<assistant_answer>', assistant, '</assistant_answer>'].join('\n')
+  const parts = ['<user_request>', clip(snapshot.user, USER_EXCERPT_CHARS), '</user_request>', '']
+  if (snapshot.activity !== '') parts.push('<turn_activity>', snapshot.activity, '</turn_activity>', '')
+  if (snapshot.error !== '') parts.push('<turn_error>', snapshot.error, '</turn_error>', '')
+  const answer = clip(snapshot.assistant, ASSISTANT_EXCERPT_CHARS)
+  parts.push(
+    '<assistant_answer>',
+    answer === '' ? '(the turn ended before any answer text)' : answer,
+    '</assistant_answer>',
+  )
+  return parts.join('\n')
+}
+
+/** 工具参数里最能说明「这一步在做什么」的键；一个都没有时退回最短的字符串值。 */
+const TOOL_ARGUMENT_KEYS = ['file_path', 'path', 'pattern', 'query', 'command', 'cmd', 'url', 'goal', 'task', 'description']
+
+/** 把一次工具调用的参数压成一句短摘要；解析不了就留空，只保留工具名。 */
+function toolDigest(argumentsText) {
+  if (typeof argumentsText !== 'string' || argumentsText === '') return ''
+  let parsed
+  try {
+    parsed = JSON.parse(argumentsText)
+  } catch {
+    return ''
+  }
+  if (parsed === null || typeof parsed !== 'object') return ''
+  const squash = (value) => clip(value.replace(/\s+/g, ' '), TOOL_DIGEST_CHARS)
+  for (const key of TOOL_ARGUMENT_KEYS) {
+    const value = parsed[key]
+    if (typeof value === 'string' && value.trim() !== '') return squash(value)
+  }
+  let shortest = ''
+  for (const value of Object.values(parsed)) {
+    if (typeof value !== 'string' || value.trim() === '') continue
+    if (shortest === '' || value.length < shortest.length) shortest = value
+  }
+  return shortest === '' ? '' : squash(shortest)
+}
+
+/** 把本轮记下的工具调用拼成一段紧凑的轨迹文本。 */
+function activityText(state) {
+  if (state.tools.length === 0) return ''
+  const lines = state.tools.map((entry) => {
+    const digest = entry.digest === '' ? '' : `: ${entry.digest}`
+    return `${entry.name}${digest}${entry.failed ? ' (failed)' : ''}`
+  })
+  if (state.toolsDropped > 0) lines.push(`(+${state.toolsDropped} more calls)`)
+  return clip(lines.join('\n'), ACTIVITY_EXCERPT_CHARS)
+}
+
+/** 失败轮的错误文案：只取一行，别把整段堆栈塞进提示词。 */
+function errorTextOf(data) {
+  const message = data?.reason?.error?.message
+  return typeof message === 'string' && message.trim() !== '' ? clip(message.trim(), 400) : ''
 }
 
 /** 解析模型输出，容忍代码围栏、前后缀文本与非法结构。 */

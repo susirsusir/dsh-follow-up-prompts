@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Follow-up prompts",
-    "description": "Suggests follow-up instructions above the composer after each completed turn.",
+    "description": "Suggests follow-up instructions above the composer after each turn.",
     "detail": "docs/DETAIL.md"
   }
 }

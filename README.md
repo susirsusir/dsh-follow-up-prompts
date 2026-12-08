@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 A [DeepSeek Harness](https://github.com/deepseek-ai) plugin that suggests what to do next, right above the composer.
 
-After every completed turn the plugin asks a model on the session's own provider for up to five follow-up instructions and shows them as chips above the input box. Some chips combine two or three of the others into one instruction, for when the next steps can be done together:
+After every turn ends (completed, or failed upstream) the plugin asks a model on the session's own provider for up to five follow-up instructions and shows them as chips above the input box. Some chips combine two or three of the others into one instruction, for when the next steps can be done together:
 
 ```
         ┌──────────────────────────────────┬───┐ ┌──────────────────────────────┬───┐ ╭───╮ ╭───╮
@@ -12,7 +12,7 @@ After every completed turn the plugin asks a model on the session's own provider
         └──────────────────────────────────┴───┘ └──────────────────────────────┴───┘ ╰───╯ ╰───╯
 ```
 
-Each suggestion is a single piece of text: what you read on the chip is exactly what gets sent. Prompts stay under 40 characters; longer ones are cut at 40 characters with an ellipsis on the chip, and the full text is shown in the hover card. Chip width follows the text, so chips are not equally wide.
+Each suggestion is a single piece of text: what you read on the chip is exactly what gets sent. Prompts follow the language of the request: at most 16 Chinese characters or 40 English characters for a single suggestion (30 / 40 for a combined one); anything longer is cut at 40 characters with an ellipsis on the chip, and the full text is shown in the hover card. Chip width follows the text, so chips are not equally wide.
 
 ![Three follow-up suggestions sitting above the composer, each with its own send arrow](assets/screenshot-1.png)
 
@@ -53,7 +53,7 @@ Every release and what changed in it: [CHANGELOG.md](CHANGELOG.md) (Chinese: [CH
 
 | Half | File | Responsibility |
 | --- | --- | --- |
-| Host | `index.js` | Keeps the completed turn's user/assistant text per session, calls the model once after `turn/end` (`reason.kind === "completed"`), appends `plugin:dsh-follow-up-prompts/ready` (marked `ignorable`) to the session log. |
+| Host | `index.js` | Keeps the turn's user/assistant text and tool activity per session, calls the model once after `turn/end` (`reason.kind` `completed` or `error`), appends `plugin:dsh-follow-up-prompts/ready` (marked `ignorable`) to the session log. |
 | Host | `index.js` | Folds that event into the `followUpPrompts` projection, which is what the client reads. |
 | Host | `index.js` | A separate `promptHistory` projection folds the text a human sent in the session, which backs `↑` / `↓` recall; it is independent of the suggestions, so recall keeps working when suggestions are unavailable. |
 | Client | `client.js` | Renders the chips in `conversation.input.dock` (order 30), using theme tokens only. |
@@ -70,6 +70,7 @@ Details:
 - Subagent sessions are skipped.
 - On `turn/start` the previous row is cleared and any in-flight request is aborted, so stale suggestions never flash back.
 - If the model returns something unparsable, the row simply does not appear.
+- Failed turns get recovery-oriented suggestions; aborted turns are skipped, and the row hides while a question from `userQuestions` is still open.
 - Prompt history keeps only plain text from `user/message` events whose source is a human: tool output, subagents and injected messages are skipped, bare commands such as `/compact` are skipped too (ones with arguments are kept). Entries are de-duplicated by exact text, keeping the latest occurrence, and capped at 50.
 
 ## Compatibility and self-checks

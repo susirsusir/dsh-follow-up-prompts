@@ -47,6 +47,8 @@ const CASES = [
   'combine-cap',
   'restart-clear',
   'history',
+  'fail-turn',
+  'abort-turn',
 ]
 /**
  * 每个用例的模型目录与插件配置。
@@ -99,6 +101,30 @@ const SCENARIOS = {
       ],
     }),
   },
+  // 失败轮：没有回答文本也要给建议；本轮的失败工具调用与错误原文要进提示词。
+  'fail-turn': {
+    assistantText: null,
+    reason: { kind: 'error', error: { message: '502 acp-proxy failure: dns ENOTFOUND upstream' } },
+    beforeEnd: [
+      { type: 'tool/call', data: { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{"command":"pnpm test"}' } },
+      {
+        type: 'tool/result',
+        data: {
+          turn: 1,
+          step: 1,
+          message: {
+            role: 'tool',
+            source: { kind: 'tool', callId: 'c1' },
+            toolCallId: 'c1',
+            content: [{ type: 'text', text: 'exit 1' }],
+            isError: true,
+          },
+        },
+      },
+    ],
+  },
+  // 用户主动打断：不是「下一步」，不发请求。
+  'abort-turn': { reason: { kind: 'aborted', reason: { kind: 'user' } } },
 }
 /** 与 index.js 里的 SUGGESTION_MAX_TOKENS 保持一致。 */
 const SUGGESTION_MAX_TOKENS = 1_536
@@ -257,13 +283,23 @@ function makeHarness(mode) {
 }
 
 /** 一轮对话需要的最小事件序列；模型按用例可换，其余固定。 */
-const TURN = (model = 'test') => [
-  { type: 'request/header', data: { header: { config: { provider: 'test', model, reasoningEffort: 'high' } } } },
-  { type: 'turn/start', data: { turn: 1 } },
-  { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '加一个单测' }] } },
-  { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '好的' }] } } },
-  { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
-]
+const TURN = (model = 'test', scenario = {}) => {
+  const events = [
+    { type: 'request/header', data: { header: { config: { provider: 'test', model, reasoningEffort: 'high' } } } },
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '加一个单测' }] } },
+  ]
+  // assistantText 显式为 null 表示这一轮没有任何回答（如失败轮）。
+  if (scenario.assistantText !== null) {
+    events.push({
+      type: 'assistant/message',
+      data: { message: { content: [{ type: 'text', text: scenario.assistantText ?? '好的' }] } },
+    })
+  }
+  events.push(...(scenario.beforeEnd ?? []))
+  events.push({ type: 'turn/end', data: { turn: 1, reason: scenario.reason ?? { kind: 'completed' } } })
+  return events
+}
 
 async function runCase(name) {
   // 超时用例要把阈值压到 200ms，否则每个用例都得等 30 秒。
@@ -286,7 +322,7 @@ async function runCase(name) {
     return { case: name, ok: assertions.every((assertion) => assertion.ok), assertions, warns: harness.warns }
   }
 
-  for (const event of TURN(harness.sessionModel)) harness.fire(event)
+  for (const event of TURN(harness.sessionModel, SCENARIOS[name] ?? {})) harness.fire(event)
   // turn/end 之后的建议写入让了一拍（setTimeout 0），留足时间再断言。
   await new Promise((resolve) => setTimeout(resolve, name === 'timeout' ? 900 : 120))
   const logFile = path.join(os.tmpdir(), 'dsh-follow-up-prompts.log')
@@ -472,6 +508,21 @@ async function runCase(name) {
     check('最多保留 50 条', big.texts.length === 50)
     check('留下的是最近 50 条', big.texts[0] === '第59条' && big.texts[49] === '第10条')
     check('历史与建议各自注册、互不影响', harness.projectionSpec !== undefined && spec.key === 'promptHistory')
+  }
+
+  if (name === 'fail-turn') {
+    const prompt = harness.results.options?.messages?.[0]?.content?.[0]?.text ?? ''
+    check('失败轮也请求建议', harness.committed.length === 1)
+    check('请求带上工具轨迹', prompt.includes('<turn_activity>') && prompt.includes('bash: pnpm test (failed)'))
+    check('请求带上错误原文', prompt.includes('<turn_error>') && prompt.includes('dns ENOTFOUND'))
+    check('没有回答时留占位', prompt.includes('(the turn ended before any answer text)'))
+    check('建议照常写入', harness.committed[0]?.data?.items?.[0]?.prompt === '补充单测')
+  }
+
+  if (name === 'abort-turn') {
+    check('打断轮不请求模型', harness.calls.llm === 0)
+    check('打断轮不写事件', harness.committed.length === 0)
+    check('打断轮记了跳过原因', log.includes('skip/reason'))
   }
 
   const failed = assertions.filter((assertion) => !assertion.ok)

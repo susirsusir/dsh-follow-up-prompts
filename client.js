@@ -217,6 +217,15 @@ window.__ModuleLoader__.load({
       /** 引用 chip 的投影：拿不到宿主持久化的结构化草稿时，用它至少把 `@` 引用还原。 */
       const occurrences = typeof useInput === 'function' ? useInput((state) => state.occurrences) : undefined
       const running = typeof useSession === 'function' ? useSession((snapshot) => Boolean(snapshot && snapshot.running)) : false
+      /**
+       * 正在问用户的问题（DSH 自带 `userQuestions` 投影）。
+       *
+       * `active` 非空时——无论是等用户选择，还是问题超时后 agent 已继续、卡片仍可补答——
+       * 输入框上方该出现的是问题卡，而不是再塞一条「下一步」。没有该投影时（旧版宿主）
+       * 读到的就是 undefined，行为与以前一致。
+       */
+      const questions = typeof useProjection === 'function' ? useProjection('userQuestions') : undefined
+      const asking = questions !== undefined && questions !== null && Array.isArray(questions.active) && questions.active.length > 0
 
       const items = projection && Array.isArray(projection.items) ? projection.items : []
       const turn = projection && typeof projection.turn === 'number' ? projection.turn : 0
@@ -764,6 +773,7 @@ window.__ModuleLoader__.load({
       }
       if (items.length === 0) return null
       if (running) return null
+      if (asking) return null
 
       const cards = []
       for (let index = 0; index < items.length; index += 1) {
