@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-11
+
+### Added
+
+- **The hover card advertises history recall.** The rule line now ends with `↑↓ browses history when empty`, alongside append, double-click and `↑` send, so the shortcut is discoverable without opening the docs.
+
 ### Changed
 
 - **Clicking a chip appends instead of replacing the draft, and clicking it again takes it back out.** Picked chips are joined by a comma (`，` for Chinese text, `, ` for English) so two or three suggestions read as one sentence, and each picked chip is highlighted. Clicking a highlighted chip removes exactly that chunk and its separator, keeping the surrounding commas clean. If the inserted text was edited by hand, the highlight clears and the chip stops deleting it — clicking it appends the instruction again instead.
