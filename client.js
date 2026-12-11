@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
       'suggestion.dismiss': 'Hide these suggestions',
       'nav.prev': 'Scroll suggestions left',
       'nav.next': 'Scroll suggestions right',
-      'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now',
+      'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now · ↑↓ browses history when empty',
       'notice.unavailable': 'Suggestions unavailable',
     }
 
@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
       'suggestion.dismiss': 'Hide these suggestions',
       'nav.prev': 'Scroll suggestions left',
       'nav.next': 'Scroll suggestions right',
-      'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now',
+      'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now · ↑↓ browses history when empty',
       'notice.unavailable': 'Suggestions unavailable',
     }
     const zh = {
@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
       'suggestion.dismiss': '收起这些建议',
       'nav.prev': '向左查看更多建议',
       'nav.next': '向右查看更多建议',
-      'hint.rule': '点击追加到输入框，再次点击移除 · 双击直接发送 · ↑ 立即发送',
+      'hint.rule': '点击追加到输入框，再次点击移除 · 双击直接发送 · ↑ 立即发送 · 空输入框 ↑↓ 翻看历史',
       'notice.unavailable': '建议功能不可用',
     }
 
