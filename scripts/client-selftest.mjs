@@ -213,6 +213,22 @@ function findByClass(node, cls) {
   return null
 }
 
+function findAllByClass(node, cls) {
+  const hits = []
+  const walk = (current) => {
+    if (Array.isArray(current)) {
+      for (const child of current) walk(child)
+      return
+    }
+    if (current === null || typeof current !== 'object') return
+    if (current.props?.className === cls) hits.push(current)
+    const children = current.props?.children
+    if (Array.isArray(children)) for (const child of children) walk(child)
+  }
+  walk(node)
+  return hits
+}
+
 const projection = { turn: 7, items: [{ prompt: '建议文案' }] }
 const log = (name) => console.log(`\n=== ${name}`)
 
@@ -466,6 +482,66 @@ log('G 历史翻找')
   assert.equal(emptyHost.calls.filter(([n]) => n === 'setDraft').length, 0, 'no history: no interception')
 
   console.log('ok: ↑/↓ 翻找、边界与守卫')
+}
+
+// H. 单击追加、再次单击移除、逗号拼接、手动编辑后不再移除
+log('H 单击追加与取消')
+{
+  const multi = {
+    turn: 7,
+    items: [{ prompt: '写测试' }, { prompt: '补文档' }, { prompt: '跑一遍' }],
+  }
+  const host = makeHost({ doc: { text: '', references: [] } })
+  mount(host, multi)
+  const labels = () => findAllByClass(tree, 'nsx-label')
+  const cardAt = (index) => findAllByClass(tree, 'nsx-card')[index]
+  const pick = async (index) => {
+    labels()[index].props.onClick()
+    await sleep(300)
+    flush()
+  }
+
+  await pick(0)
+  assert.equal(host.state.draft, '写测试', 'first pick appends to the empty draft')
+  assert.equal(cardAt(0).props['data-picked'], 'true', 'picked card is highlighted')
+
+  await pick(1)
+  assert.equal(host.state.draft, '写测试，补文档', 'second pick appends with a full-width comma')
+  await pick(2)
+  assert.equal(host.state.draft, '写测试，补文档，跑一遍', 'third pick keeps the sentence going')
+
+  await pick(1)
+  assert.equal(host.state.draft, '写测试，跑一遍', 'clicking a picked card removes its text and one separator')
+  assert.equal(cardAt(1).props['data-picked'], undefined, 'removed card loses the highlight')
+
+  await pick(0)
+  assert.equal(host.state.draft, '跑一遍', 'removing the first chunk strips the leading comma')
+  assert.equal(cardAt(2).props['data-picked'], 'true', 'the remaining chunk stays highlighted')
+
+  await pick(0)
+  assert.equal(host.state.draft, '跑一遍，写测试', 'removed card can be appended again')
+
+  // 手动改掉这一段：卡片自动取消高亮，点击也不会删改后的内容。
+  host.state.doc = { text: '跑一遍，写测试改', references: [] }
+  host.state.draft = '跑一遍，写测试改'
+  scheduled = true
+  flush()
+  assert.equal(cardAt(0).props['data-picked'], undefined, 'manually edited chunk is no longer picked')
+  assert.equal(cardAt(2).props['data-picked'], 'true', 'untouched chunk keeps its highlight')
+
+  await pick(0)
+  assert.equal(host.state.draft, '跑一遍，写测试改，写测试', 'clicking an unpicked card appends instead of deleting')
+
+  // 英文文案用半角逗号 + 空格，移除首条时也不留下前导逗号。
+  const english = { turn: 8, items: [{ prompt: 'Add tests' }, { prompt: 'Update docs' }] }
+  const englishHost = makeHost({ doc: { text: '', references: [] } })
+  mount(englishHost, english)
+  await pick(0)
+  await pick(1)
+  assert.equal(englishHost.state.draft, 'Add tests, Update docs', 'English picks join with a comma and a space')
+  await pick(0)
+  assert.equal(englishHost.state.draft, 'Update docs', 'removing the first English pick strips the leading separator')
+  console.log('ok: 追加、撤销、逗号清理与手动编辑保护')
 }
 
 // I. 正在问用户：建议条让位给问题卡

@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
     const MAX_CARD_CHARS = 40
     /** 悬停多久后弹出浮层，避免鼠标划过时闪一下。 */
     const HINT_DELAY = 250
-    /** 单击后等多久再填入草稿：这段时间内的第二击按双击（直接发送）处理。 */
+    /** 单击后等多久再追加/取消到草稿：这段时间内的第二击按双击（直接发送）处理。 */
     const CLICK_DELAY = 250
     /** 宿主把每个会话的草稿持久化在这个前缀下（`dsh.conversation.<sessionId>`）。 */
     const DRAFT_STORAGE_PREFIX = 'dsh.conversation.'
@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
       'suggestion.dismiss': 'Hide these suggestions',
       'nav.prev': 'Scroll suggestions left',
       'nav.next': 'Scroll suggestions right',
-      'hint.rule': 'Click to add to the input (double-click to send) · ↑ sends now',
+      'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now',
       'notice.unavailable': 'Suggestions unavailable',
     }
 
@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
       'suggestion.dismiss': 'Hide these suggestions',
       'nav.prev': 'Scroll suggestions left',
       'nav.next': 'Scroll suggestions right',
-      'hint.rule': 'Click to add to the input (double-click to send) · ↑ sends now',
+      'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now',
       'notice.unavailable': 'Suggestions unavailable',
     }
     const zh = {
@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
       'suggestion.dismiss': '收起这些建议',
       'nav.prev': '向左查看更多建议',
       'nav.next': '向右查看更多建议',
-      'hint.rule': '点击添加到输入框（双击以选择并发送）· ↑ 立即发送',
+      'hint.rule': '点击追加到输入框，再次点击移除 · 双击直接发送 · ↑ 立即发送',
       'notice.unavailable': '建议功能不可用',
     }
 
@@ -79,6 +79,9 @@ window.__ModuleLoader__.load({
       '.nsx-card{display:flex;flex:0 0 auto;height:32px;align-items:stretch;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-specific-menu);}',
       '.nsx-label{flex:0 1 auto;min-width:0;display:flex;align-items:center;padding:0 12px;border:0;background:transparent;color:var(--dsw-alias-label-primary-dimmed);font:inherit;font-size:13px;line-height:20px;text-align:left;white-space:nowrap;cursor:pointer;transition:background-color 120ms ease,color 120ms ease;}',
       '.nsx-label:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}',
+      // 已追加到草稿的卡片：整张卡片描边 + 底色，再点一次就移除。
+      '.nsx-card[data-picked="true"]{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary));background:var(--dsw-alias-interactive-bg-hover);}',
+      '.nsx-card[data-picked="true"] .nsx-label{color:var(--dsw-alias-label-primary);}',
       '.nsx-label:focus-visible,.nsx-send:focus-visible,.nsx-nav:focus-visible,.nsx-dismiss:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-label-primary));outline-offset:-2px;}',
       '.nsx-divider{flex:0 0 auto;align-self:stretch;width:1px;background:var(--dsw-alias-border-l2);}',
       '.nsx-send{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:26px;align-self:stretch;height:auto;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color 120ms ease,color 120ms ease;}',
@@ -112,6 +115,95 @@ window.__ModuleLoader__.load({
       const chars = Array.from(text)
       if (chars.length <= MAX_CARD_CHARS) return text
       return `${chars.slice(0, MAX_CARD_CHARS).join('')}…`
+    }
+
+    /** 文案里有没有中日韩文字：决定多条建议之间用全角还是半角逗号。 */
+    const CJK_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/
+    /** 句读边界：判断一段建议是否仍作为独立片段留在草稿里。 */
+    const BOUNDARY_PATTERN = /[\s，,、。！？!?；;：:]/
+
+    /**
+     * 把一条建议追加到草稿末尾。
+     *
+     * 返回下一份草稿与这次真正写进去的片段（含分隔符）。片段用于再次点击时
+     * 精确移除：用户改过这段文本，片段就对不上，卡片只取消高亮、不动草稿。
+     */
+    function appendPickedText(draft, text) {
+      const base = draft.replace(/[ \t]+$/, '')
+      let separator = ''
+      if (base !== '') {
+        const last = base.slice(-1)
+        if (last === '\n' || /[，,、]/.test(last)) separator = ''
+        else if (/[。！？!?；;：:]/.test(last)) separator = ' '
+        else separator = CJK_PATTERN.test(text) ? '，' : ', '
+      }
+      return { next: base + separator + text, chunk: separator + text }
+    }
+
+    /** 片段前后都是句子边界（或草稿首尾）才算独立存在，避免命中用户正文里的同名子串。 */
+    function atBoundary(draft, at, length) {
+      const before = draft.slice(0, at)
+      const after = draft.slice(at + length)
+      const previous = before === '' ? '' : before.slice(-1)
+      const next = after === '' ? '' : after.slice(0, 1)
+      return (previous === '' || BOUNDARY_PATTERN.test(previous)) && (next === '' || BOUNDARY_PATTERN.test(next))
+    }
+
+    /** 在草稿里找回这条建议：先认当初写进去的片段，再退回按文本 + 边界定位。 */
+    function locatePickedText(draft, entry) {
+      const text = entry.text
+      let at = draft.indexOf(entry.chunk)
+      while (at >= 0) {
+        const textAt = at + entry.chunk.length - text.length
+        if (atBoundary(draft, textAt, text.length)) return { at, chunk: entry.chunk }
+        at = draft.indexOf(entry.chunk, at + 1)
+      }
+      at = draft.lastIndexOf(text)
+      while (at >= 0) {
+        if (atBoundary(draft, at, text.length)) {
+          const before = draft.slice(0, at)
+          // 连同紧挨着的一个分隔符一起移除，避免留下「A，，C」。
+          let start = at
+          if (before.endsWith('，') || before.endsWith('、') || before.endsWith(' ')) start = at - 1
+          else if (before.endsWith(', ')) start = at - 2
+          return { at: start, chunk: draft.slice(start, at + text.length) }
+        }
+        at = at === 0 ? -1 : draft.lastIndexOf(text, at - 1)
+      }
+      return null
+    }
+
+    /** 移除一条已选建议；剩下的条目按新草稿重新定位，避免首条删掉后逗号归属错位。 */
+    function removePickedText(draft, entry) {
+      const hit = locatePickedText(draft, entry)
+      if (hit === null) return null
+      const before = draft.slice(0, hit.at)
+      const after = draft.slice(hit.at + hit.chunk.length)
+      let next = before + after
+      if (before === '') next = next.replace(/^[，,、][ \t]*/, '')
+      else if (/[，,、][ \t]*$/.test(before) && /^[，,、]/.test(after)) {
+        next = before + after.replace(/^[，,、][ \t]*/, '')
+      }
+      return next
+    }
+
+    /** 刷新已选条目缓存的片段；找不到文本的条目直接丢掉（用户改过这段）。 */
+    function refreshPickedEntries(entries, draft) {
+      let changed = false
+      const next = []
+      for (const entry of entries) {
+        const hit = locatePickedText(draft, entry)
+        if (hit === null) {
+          changed = true
+          continue
+        }
+        if (hit.chunk === entry.chunk) next.push(entry)
+        else {
+          changed = true
+          next.push({ ...entry, chunk: hit.chunk })
+        }
+      }
+      return changed ? next : entries
     }
 
     /**
@@ -249,6 +341,8 @@ window.__ModuleLoader__.load({
       const [dismissed, setDismissed] = useState(null)
       /** 等待输入框同步后直接发送的请求：`{ prompt, baseline, stash }`。 */
       const [pendingSend, setPendingSend] = useState(null)
+      /** 已追加到草稿的建议：`{ key, text, chunk }`，按点击先后排列。 */
+      const [picked, setPicked] = useState([])
       /** 左右两端是否还能滚动；只在状态真的变化时更新，避免多余渲染。 */
       const [edges, setEdges] = useState({ left: false, right: false })
       /** 是否已测量过滚动容器：未测量前不显示收起按钮，避免先闪一下再被收起条件藏起来。 */
@@ -271,6 +365,12 @@ window.__ModuleLoader__.load({
       const clickTimer = useRef(null)
       /** 已交给宿主、等它清空编辑器后回填的原草稿：`{ stash, at }`；null 表示没有待回填的内容。 */
       const restoreRef = useRef(null)
+      /** 上一次看到的草稿：用来区分「宿主回写我们刚写的文本」与「用户手动编辑」。 */
+      const seenDraftRef = useRef(typeof draft === 'string' ? draft : '')
+      /** 我们刚写进宿主、还没投影回来的草稿；等它出现时不要误判成用户编辑。 */
+      const writtenDraftRef = useRef(null)
+      /** 发送/回填期间草稿会短暂变成建议文案或空串，那不是在编辑，别清选中态。 */
+      const sendingRef = useRef(false)
       /** 等宿主回到可以改草稿的阶段再挂回去的附件 id；null 表示没有待挂回的附件。 */
       const pendingAttachmentsRef = useRef(null)
       /** 历史翻找的下标：null 表示不在历史模式里，数字是 `texts` 的下标（0 最新）。 */
@@ -331,6 +431,32 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (typeof phase === 'string' && phase !== 'plain') historyAt.current = null
       }, [phase])
+
+      // 换会话或换一轮，旧建议的选中态就作废：它们对应的卡片已经不在了。
+      useEffect(() => {
+        setPicked([])
+      }, [sessionId, turn])
+
+      /**
+       * 草稿变了：只保留仍原样留在里面的已选建议。
+       *
+       * 有两种变化要分开：宿主把刚写进去的文本投影回来（此时不清理，只把片段
+       * 刷新成实际形态，比如首条删掉后下一条的逗号归属变了）；其余变化都算
+       * 用户手动编辑，改掉的建议自动取消高亮，再点它就是重新追加。
+       */
+      useEffect(() => {
+        if (typeof draft !== 'string') return
+        if (draft === seenDraftRef.current) return
+        seenDraftRef.current = draft
+        const written = writtenDraftRef.current
+        writtenDraftRef.current = null
+        if (written === draft) {
+          setPicked((prev) => refreshPickedEntries(prev, draft))
+          return
+        }
+        if (sendingRef.current) return
+        setPicked((prev) => refreshPickedEntries(prev, draft))
+      }, [draft])
 
       /**
        * ↑/↓ 翻找已发送文本。
@@ -534,6 +660,8 @@ window.__ModuleLoader__.load({
             pendingAttachmentsRef.current = stash.attachments.slice()
             flushAttachments()
           }
+          // 回填完成：草稿重新由用户掌控，之后的变化可以正常清理选中态。
+          sendingRef.current = false
         },
         [flushAttachments, restoreDraft],
       )
@@ -575,7 +703,10 @@ window.__ModuleLoader__.load({
         const pending = restoreRef.current
         if (pending === null) return undefined
         if (draft !== '') {
-          if (Date.now() - pending.at > RESTORE_WINDOW) restoreRef.current = null
+          if (Date.now() - pending.at > RESTORE_WINDOW) {
+            restoreRef.current = null
+            sendingRef.current = false
+          }
           return undefined
         }
         restoreRef.current = null
@@ -713,17 +844,38 @@ window.__ModuleLoader__.load({
         }
       }, [hint, hideHint])
 
-      const fill = useCallback(
-        (prompt) => {
+      /**
+       * 点卡片：没选中就追加，已选中就按当初写进去的那段移除。
+       *
+       * 移除只认「文本仍然原样存在」：用户把这段改过之后，卡片已经自动取消
+       * 高亮，这里也找不到可删的片段，于是只清掉选中态，不动用户改后的内容。
+       */
+      const togglePick = useCallback(
+        (key, text) => {
           // 点卡片是另一条入口：退出历史模式，免得下一次 ↑ 接在旧下标上。
           historyAt.current = null
-          inputActions.setDraft(prompt)
+          const current = typeof draft === 'string' ? draft : ''
+          const entry = picked.find((item) => item.key === key)
+          if (entry !== undefined) {
+            const next = removePickedText(current, entry)
+            setPicked((prev) => prev.filter((item) => item.key !== key))
+            if (next === null) return
+            writtenDraftRef.current = next
+            inputActions.setDraft(next)
+            return
+          }
+          const appended = appendPickedText(current, text)
+          writtenDraftRef.current = appended.next
+          setPicked((prev) => [...prev, { key, text, chunk: appended.chunk }])
+          inputActions.setDraft(appended.next)
         },
-        [inputActions],
+        [draft, inputActions, picked],
       )
 
       const sendNow = useCallback(
         (prompt) => {
+          // 发送期间草稿会先变成这条建议、再被宿主清空；那都不是用户在编辑。
+          sendingRef.current = true
           const stash = captureDraft()
           // 附件不跟着这条建议走：先摘下来（只是从草稿里移出，不释放对象），发完再挂回去。
           for (const id of stash.attachments) {
@@ -783,12 +935,16 @@ window.__ModuleLoader__.load({
         const raw = typeof item.prompt === 'string' ? item.prompt : item.label
         const text = typeof raw === 'string' ? raw.trim() : ''
         if (text === '') continue
+        // 文案也进 key：同一轮里建议被刷新替换时，旧选中态不会误挂到新卡片上。
+        const key = `${turn}-${index}:${text}`
+        const isPicked = picked.some((entry) => entry.key === key)
         cards.push(
           h(
             'div',
             {
-              key: `${turn}-${index}`,
+              key,
               className: 'nsx-card',
+              'data-picked': isPicked ? 'true' : undefined,
               onMouseEnter: (event) => showHint(event.currentTarget, text, 'hover'),
               onMouseLeave: hideHint,
             },
@@ -797,12 +953,14 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: 'nsx-label',
+                // 加进草稿后是选中态：再点一次把它从中移除。
+                'aria-pressed': isPicked ? 'true' : 'false',
                 // 单击先等一拍：这段时间里出现第二击就说明用户要的是双击发送。
                 onClick: () => {
                   if (clickTimer.current !== null) clearTimeout(clickTimer.current)
                   clickTimer.current = setTimeout(() => {
                     clickTimer.current = null
-                    fill(text)
+                    togglePick(key, text)
                   }, CLICK_DELAY)
                 },
                 onDoubleClick: () => {
