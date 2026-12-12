@@ -54,7 +54,7 @@ Then restart DeepSeek Harness so the Host and Client halves load. To uninstall, 
 
 Installs pulled from the npm registry, summed since the first release and redrawn every morning. The steeper stretches are release days; [CHANGELOG.md](CHANGELOG.md) has each one.
 
-Day by day instead of cumulative, with a 7-day average: [daily downloads](https://github.com/susirsusir/dsh-follow-up-prompts/blob/badges/npm-daily-light.svg).
+Day by day instead of cumulative, with a 7-day average: [daily downloads](https://susirsusir.github.io/dsh-follow-up-prompts/).
 
 ## Changelog
 
