@@ -1,0 +1,53 @@
+name: npm downloads
+
+on:
+  schedule:
+    # 01:17 UTC — by then the registry has finished counting yesterday
+    - cron: '17 1 * * *'
+  push:
+    branches: [main]
+    paths:
+      - scripts/npm-stats.mjs
+      - .github/workflows/npm-stats.yml
+  workflow_dispatch:
+
+concurrency:
+  group: npm-downloads
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore the daily history
+        run: |
+          mkdir -p /tmp/chart
+          if git fetch --depth=1 origin badges; then
+            git show FETCH_HEAD:npm-downloads.json > /tmp/chart/npm-downloads.json \
+              || rm -f /tmp/chart/npm-downloads.json
+          fi
+
+      - name: Draw the chart
+        run: node scripts/npm-stats.mjs --mode=cumulative --out=/tmp/chart --store=/tmp/chart/npm-downloads.json
+
+      - name: Publish to the badges branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd /tmp/chart
+          git init -q
+          git checkout -q -b badges
+          git add -A
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -qm "chore(badges): npm downloads $(date -u +%F)"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges

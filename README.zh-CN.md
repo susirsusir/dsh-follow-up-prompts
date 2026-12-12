@@ -43,6 +43,15 @@ plugin_manager install_bundle target=/absolute/path/to/dsh-follow-up-prompts
 
 然后重启 DeepSeek Harness，让 Host 与 Client 两半都加载。卸载用 `plugin_manager remove_bundle target=dsh-follow-up-prompts`。
 
+## 下载量
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/susirsusir/dsh-follow-up-prompts/badges/npm-cumulative-dark.svg">
+  <img alt="自首次发布以来的 npm 累计下载量" width="820" src="https://raw.githubusercontent.com/susirsusir/dsh-follow-up-prompts/badges/npm-cumulative-light.svg">
+</picture>
+
+从 npm 注册表拉取的安装量，自首次发布累加，每天上午自动重画。斜率变陡的地方是发版日，对应 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+
 ## 更新记录
 
 每个版本改了什么都在中文版 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)，英文版见 [CHANGELOG.md](CHANGELOG.md)。

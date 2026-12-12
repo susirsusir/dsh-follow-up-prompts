@@ -45,6 +45,15 @@ plugin_manager install_bundle target=/absolute/path/to/dsh-follow-up-prompts
 
 Then restart DeepSeek Harness so the Host and Client halves load. To uninstall, `plugin_manager remove_bundle target=dsh-follow-up-prompts`.
 
+## Downloads
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/susirsusir/dsh-follow-up-prompts/badges/npm-cumulative-dark.svg">
+  <img alt="Cumulative npm downloads since the first release" width="820" src="https://raw.githubusercontent.com/susirsusir/dsh-follow-up-prompts/badges/npm-cumulative-light.svg">
+</picture>
+
+Installs pulled from the npm registry, summed since the first release and redrawn every morning. The steeper stretches are release days; [CHANGELOG.md](CHANGELOG.md) has each one.
+
 ## Changelog
 
 Every release and what changed in it: [CHANGELOG.md](CHANGELOG.md) (Chinese: [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)).
