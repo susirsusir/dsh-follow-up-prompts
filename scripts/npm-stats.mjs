@@ -85,6 +85,7 @@ function movingAverage(values, window = 7) {
 
 const THEMES = {
   light: {
+    canvas: '#ffffff',
     grid: '#eaecef',
     axis: '#d0d7de',
     text: '#57606a',
@@ -96,6 +97,7 @@ const THEMES = {
     accentSoft: '#1f6feb',
   },
   dark: {
+    canvas: '#0d1117',
     grid: '#21262d',
     axis: '#30363d',
     text: '#8b949e',
@@ -200,7 +202,7 @@ function renderChart(series, theme, kind) {
     : ''
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${pkg} npm downloads">
-  <rect x="0" y="0" width="${W}" height="${H}" fill="none"/>
+  <rect x="0" y="0" width="${W}" height="${H}" fill="${kind === 'daily' ? c.canvas : 'none'}"/>
   ${legend}
   ${grid}
   <line x1="${pad.l}" y1="${r1(base)}" x2="${W - pad.r}" y2="${r1(base)}" stroke="${c.axis}" stroke-width="1"/>

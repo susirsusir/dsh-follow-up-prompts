@@ -36,8 +36,8 @@ jobs:
               || rm -f /tmp/chart/npm-downloads.json
           fi
 
-      - name: Draw the chart
-        run: node scripts/npm-stats.mjs --mode=cumulative --out=/tmp/chart --store=/tmp/chart/npm-downloads.json
+      - name: Draw the charts
+        run: node scripts/npm-stats.mjs --mode=both --out=/tmp/chart --store=/tmp/chart/npm-downloads.json
 
       - name: Publish to the badges branch
         env:
