@@ -3,7 +3,8 @@
  * Generates the npm download chart embedded in README.md / README.zh-CN.md.
  *
  * Pulls the daily download series from the public npm API, merges it into a
- * small JSON store so history survives, and emits light + dark SVGs.
+ * small JSON store so history survives, and emits light + dark SVGs plus
+ * index.html, the standalone page published on GitHub Pages.
  *
  *   node scripts/npm-stats.mjs --mode=daily --out=badges
  *   node scripts/npm-stats.mjs --mode=cumulative --days=90
@@ -213,6 +214,81 @@ function renderChart(series, theme, kind) {
 `
 }
 
+function renderPage(series, total) {
+  const last = series[series.length - 1]
+  const week = series.slice(-7).reduce((a, b) => a + b.v, 0)
+  const best = series.reduce((a, b) => (b.v > a.v ? b : a), series[0])
+  const num = (n) => Math.round(n).toLocaleString('en-US')
+  return `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-follow-up-prompts · npm downloads</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e;
+    --line: #d1d9e0; --card: #f6f8fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --card: #151b23; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 868px; margin: 0 auto; padding: 56px 24px 72px; }
+  h1 { margin: 0 0 6px; font-size: 21px; letter-spacing: -0.01em; }
+  .sub { margin: 0 0 34px; color: var(--muted); font-size: 13px; }
+  figure { margin: 0 0 34px; }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  figcaption { margin-top: 10px; color: var(--muted); font-size: 12.5px; }
+  ul.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 34px; padding: 0; list-style: none; }
+  ul.stats li { padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  ul.stats b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  ul.stats span { color: var(--muted); font-size: 12px; }
+  footer { margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+  footer a { color: inherit; }
+  @media (max-width: 560px) { ul.stats { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <h1>dsh-follow-up-prompts</h1>
+  <p class="sub">npm downloads · 数据截至 ${last.day}</p>
+
+  <ul class="stats">
+    <li><b>${num(total)}</b><span>total downloads · 累计</span></li>
+    <li><b>${num(week)}</b><span>last 7 days · 近 7 天</span></li>
+    <li><b>${num(best.v)}</b><span>best day · ${best.day}</span></li>
+  </ul>
+
+  <figure>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="npm-daily-dark.svg">
+      <img src="npm-daily-light.svg" alt="每日 npm 下载量" width="820" height="260">
+    </picture>
+    <figcaption>每天的实际下载量，折线是 7 日移动平均 · Downloads per day, the line is a 7-day average.</figcaption>
+  </figure>
+
+  <figure>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="npm-cumulative-dark.svg">
+      <img src="npm-cumulative-light.svg" alt="累计 npm 下载量" width="820" height="260">
+    </picture>
+    <figcaption>同一份数据，自首次发布累加 · The same series, cumulated since the first release.</figcaption>
+  </figure>
+
+  <footer>
+    <a href="https://github.com/susirsusir/dsh-follow-up-prompts">Repository</a> ·
+    <a href="https://github.com/susirsusir/dsh-follow-up-prompts/blob/main/CHANGELOG.md">Changelog</a> ·
+    redrawn every morning by GitHub Actions
+  </footer>
+</main>
+</html>
+`
+}
+
 /* ---------- main ---------- */
 
 const published = (await publishDate()) ?? (await (async () => {
@@ -254,6 +330,12 @@ for (const kind of kinds) {
     await writeFile(file, renderChart(series, theme, kind))
     written.push(file)
   }
+}
+
+if (kinds.includes('daily') && kinds.includes('cumulative')) {
+  const file = path.join(outDir, 'index.html')
+  await writeFile(file, renderPage(series, total))
+  written.push(file)
 }
 
 console.log(`${pkg}: ${series.length} days ${series[0].day} → ${series[series.length - 1].day}, ${total.toLocaleString('en-US')} downloads`)
