@@ -8,6 +8,8 @@
  *
  *   node scripts/npm-stats.mjs --mode=daily --out=badges
  *   node scripts/npm-stats.mjs --mode=cumulative --days=90
+ *   node scripts/npm-stats.mjs --mode=both --out=site      (charts + index.html)
+ *   node scripts/npm-stats.mjs --mode=page --out=site/index.html  (page only)
  *   node scripts/npm-stats.mjs --dry --out=/tmp/preview
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
@@ -24,7 +26,11 @@ const args = Object.fromEntries(
 )
 
 const pkg = args.package || 'dsh-follow-up-prompts'
-const outDir = args.out || 'badges'
+// --out may name a directory (badges/, site/) or, in page mode, the page file
+// itself (site/index.html); accept both so the flag reads naturally.
+const outArg = args.out || 'badges'
+const pageFile = outArg.endsWith('.html') ? path.resolve(outArg) : null
+const outDir = pageFile ? path.dirname(pageFile) : outArg
 const storePath = args.store || path.join(outDir, 'npm-downloads.json')
 const mode = args.mode || 'cumulative'
 const windowDays = args.days ? Number(args.days) : null
@@ -109,12 +115,25 @@ const THEMES = {
     accent: '#79c0ff',
     accentSoft: '#79c0ff',
   },
+  /* inline on the page, so the colors can ride the page's own theme variables */
+  vars: {
+    canvas: 'var(--chart-canvas)',
+    grid: 'var(--chart-grid)',
+    axis: 'var(--chart-axis)',
+    text: 'var(--chart-text)',
+    faint: 'var(--chart-faint)',
+    fill: 'var(--chart-fill)',
+    fillOpacity: 0.24,
+    line: 'var(--chart-line)',
+    accent: 'var(--chart-accent)',
+    accentSoft: 'var(--chart-accent)',
+  },
 }
 
 const FONT =
   "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 
-function renderChart(series, theme, kind) {
+function renderChart(series, theme, kind, opts = {}) {
   const c = THEMES[theme]
   const W = 820
   const H = 260
@@ -168,6 +187,8 @@ function renderChart(series, theme, kind) {
   const area = `M${r1(X(0))},${r1(base)} L${pts.join(' L')} L${r1(X(n - 1))},${r1(base)} Z`
   const line = `M${pts.join(' L')}`
 
+  const ma = kind === 'daily' ? movingAverage(values, 7) : []
+
   let body = ''
   if (kind === 'cumulative') {
     body += `<path d="${area}" fill="${c.fill}" fill-opacity="${c.fillOpacity}"/>`
@@ -177,9 +198,8 @@ function renderChart(series, theme, kind) {
     values.forEach((v, i) => {
       if (v <= 0) return
       const y = r1(Y(v))
-      body += `<rect x="${r1(X(i) - bw / 2)}" y="${y}" width="${r1(bw)}" height="${r1(base - y)}" rx="1.5" fill="${c.fill}" fill-opacity="0.85"/>`
+      body += `<rect class="bar" data-i="${i}" x="${r1(X(i) - bw / 2)}" y="${y}" width="${r1(bw)}" height="${r1(base - y)}" rx="1.5" fill="${c.fill}" fill-opacity="0.85"/>`
     })
-    const ma = movingAverage(values, 7)
     const maPts = ma.map((v, i) => `${r1(X(i))},${r1(Y(v))}`)
     body += `<path d="M${maPts.join(' L')}" fill="none" stroke="${c.accent}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
   }
@@ -202,7 +222,21 @@ function renderChart(series, theme, kind) {
     ? `<text x="${lastX - 4}" y="${r1(Y(endValue)) - 9}" fill="${c.faint}" font-size="10.5" text-anchor="end" font-family="${FONT}">${Math.round(endValue).toLocaleString('en-US')}</text>`
     : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${pkg} npm downloads">
+  /* one transparent slot per day, so the whole plot area answers the pointer */
+  let overlays = ''
+  if (opts.interactive) {
+    const slot = iw / Math.max(n - 1, 1)
+    overlays += `<line class="cross" x1="0" y1="${pad.t}" x2="0" y2="${r1(base)}" stroke="${c.accent}" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>`
+    if (kind === 'cumulative') overlays += `<circle class="pin" cx="0" cy="0" r="3.5" fill="${c.accent}" opacity="0"/>`
+    for (let i = 0; i < n; i++) {
+      const cx = X(i)
+      const left = i === 0 ? pad.l : cx - slot / 2
+      const right = i === n - 1 ? W - pad.r : cx + slot / 2
+      overlays += `<rect class="hit" pointer-events="all" x="${r1(left)}" y="${pad.t}" width="${r1(right - left)}" height="${ih}" fill="transparent" data-i="${i}" data-day="${series[i].day}" data-v="${Math.round(raw[i])}" data-acc="${Math.round(values[i])}" data-ma="${Math.round(ma[i] ?? 0)}" data-y="${r1(Y(values[i]))}"/>`
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="chart" data-chart="${kind}" role="img" aria-label="${pkg} npm downloads">
   <rect x="0" y="0" width="${W}" height="${H}" fill="${kind === 'daily' ? c.canvas : 'none'}"/>
   ${legend}
   ${grid}
@@ -210,6 +244,7 @@ function renderChart(series, theme, kind) {
   ${xLabels}
   ${body}
   ${endLabel}
+  ${overlays}
 </svg>
 `
 }
@@ -219,6 +254,15 @@ function renderPage(series, total) {
   const week = series.slice(-7).reduce((a, b) => a + b.v, 0)
   const best = series.reduce((a, b) => (b.v > a.v ? b : a), series[0])
   const num = (n) => Math.round(n).toLocaleString('en-US')
+  const ma = movingAverage(series.map((d) => d.v), 7)
+  let running = 0
+  const rows = series
+    .map((d, i) => {
+      running += d.v
+      return `<tr><td>${d.day}</td><td>${num(d.v)}</td><td>${num(ma[i])}</td><td>${num(running)}</td></tr>`
+    })
+    .reverse()
+    .join('\n')
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -229,9 +273,17 @@ function renderPage(series, total) {
     color-scheme: light dark;
     --bg: #ffffff; --fg: #1f2328; --muted: #59636e;
     --line: #d1d9e0; --card: #f6f8fa;
+    --chart-canvas: #ffffff; --chart-grid: #eaecef; --chart-axis: #d0d7de;
+    --chart-text: #57606a; --chart-faint: #8b949e; --chart-fill: #7cb3f4;
+    --chart-line: #a8cbf7; --chart-accent: #1f6feb;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --card: #151b23; }
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --card: #151b23;
+      --chart-canvas: #0d1117; --chart-grid: #21262d; --chart-axis: #30363d;
+      --chart-text: #8b949e; --chart-faint: #6e7681; --chart-fill: #388bfd;
+      --chart-line: #2f5f9e; --chart-accent: #79c0ff;
+    }
   }
   * { box-sizing: border-box; }
   body {
@@ -243,15 +295,30 @@ function renderPage(series, total) {
   h1 { margin: 0 0 6px; font-size: 21px; letter-spacing: -0.01em; }
   .sub { margin: 0 0 34px; color: var(--muted); font-size: 13px; }
   figure { margin: 0 0 34px; }
-  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .frame { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .frame svg { display: block; width: 100%; height: auto; }
+  .readout { margin: 0 0 9px; min-height: 17px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .readout b { color: var(--fg); font-weight: 600; }
   figcaption { margin-top: 10px; color: var(--muted); font-size: 12.5px; }
+  details.alldays { border-top: 1px solid var(--line); padding-top: 14px; margin: 0 0 30px; }
+  details.alldays summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  details.alldays summary:hover { color: var(--fg); }
+  details.alldays table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  details.alldays th, details.alldays td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+  details.alldays th { color: var(--muted); font-weight: 500; }
+  details.alldays th:first-child, details.alldays td:first-child { text-align: left; }
+  details.alldays tbody tr:last-child td { border-bottom: none; }
   ul.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 34px; padding: 0; list-style: none; }
   ul.stats li { padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   ul.stats b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
   ul.stats span { color: var(--muted); font-size: 12px; }
   footer { margin-top: 12px; color: var(--muted); font-size: 12.5px; }
   footer a { color: inherit; }
-  @media (max-width: 560px) { ul.stats { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) {
+    ul.stats { grid-template-columns: 1fr; }
+    .frame { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .frame svg { min-width: 560px; }
+  }
 </style>
 <main>
   <h1>dsh-follow-up-prompts</h1>
@@ -264,20 +331,26 @@ function renderPage(series, total) {
   </ul>
 
   <figure>
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="npm-daily-dark.svg">
-      <img src="npm-daily-light.svg" alt="每日 npm 下载量" width="820" height="260">
-    </picture>
-    <figcaption>每天的实际下载量，折线是 7 日移动平均 · Downloads per day, the line is a 7-day average.</figcaption>
+    <p class="readout" id="r-daily"></p>
+    <div class="frame">${renderChart(series, 'vars', 'daily', { interactive: true })}</div>
+    <figcaption>每天的实际下载量，折线是 7 日移动平均 · Downloads per day, the line is a 7-day average. 悬停或点按柱子看当天数字。</figcaption>
   </figure>
 
   <figure>
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="npm-cumulative-dark.svg">
-      <img src="npm-cumulative-light.svg" alt="累计 npm 下载量" width="820" height="260">
-    </picture>
+    <p class="readout" id="r-cumulative"></p>
+    <div class="frame">${renderChart(series, 'vars', 'cumulative', { interactive: true })}</div>
     <figcaption>同一份数据，自首次发布累加 · The same series, cumulated since the first release.</figcaption>
   </figure>
+
+  <details class="alldays">
+    <summary>全部数据 · all days</summary>
+    <table>
+      <thead><tr><th>date</th><th>daily</th><th>7-day avg</th><th>running total</th></tr></thead>
+      <tbody>
+${rows}
+      </tbody>
+    </table>
+  </details>
 
   <footer>
     <a href="https://github.com/susirsusir/dsh-follow-up-prompts">Repository</a> ·
@@ -285,6 +358,48 @@ function renderPage(series, total) {
     redrawn every morning by GitHub Actions
   </footer>
 </main>
+<script>
+(() => {
+  const fmt = (n) => Number(n).toLocaleString('en-US')
+  for (const svg of document.querySelectorAll('svg.chart')) {
+    const kind = svg.dataset.chart
+    const out = document.getElementById('r-' + kind)
+    const hits = [...svg.querySelectorAll('.hit')]
+    const bars = [...svg.querySelectorAll('.bar')]
+    const cross = svg.querySelector('.cross')
+    const pin = svg.querySelector('.pin')
+    if (!out || !hits.length || !cross) continue
+    const paint = (h) => {
+      const d = h.dataset
+      out.innerHTML = kind === 'daily'
+        ? '<b>' + d.day + '</b> · 当天 ' + fmt(d.v) + ' · 7 日均 ' + fmt(d.ma)
+        : '<b>' + d.day + '</b> · 累计 ' + fmt(d.acc) + ' · 当天 +' + fmt(d.v)
+      const cx = Number(h.getAttribute('x')) + Number(h.getAttribute('width')) / 2
+      cross.setAttribute('x1', cx)
+      cross.setAttribute('x2', cx)
+      cross.setAttribute('opacity', '1')
+      if (pin) {
+        pin.setAttribute('cx', cx)
+        pin.setAttribute('cy', d.y)
+        pin.setAttribute('opacity', '1')
+      }
+      for (const b of bars) b.setAttribute('fill-opacity', b.dataset.i === d.i ? '0.95' : '0.28')
+    }
+    const reset = () => {
+      paint(hits[hits.length - 1])
+      cross.setAttribute('opacity', '0')
+      if (pin) pin.setAttribute('opacity', '0')
+      for (const b of bars) b.setAttribute('fill-opacity', '0.85')
+    }
+    for (const h of hits) {
+      h.addEventListener('pointerenter', () => paint(h))
+      h.addEventListener('pointerdown', () => paint(h))
+    }
+    svg.addEventListener('pointerleave', reset)
+    reset()
+  }
+})()
+</script>
 </html>
 `
 }
@@ -322,18 +437,20 @@ await mkdir(path.dirname(storePath), { recursive: true })
 await mkdir(outDir, { recursive: true })
 await writeFile(storePath, JSON.stringify({ package: pkg, updated: today, days: store.days }, null, 0) + '\n')
 
-const kinds = mode === 'both' ? ['daily', 'cumulative'] : [mode]
+const kinds = mode === 'both' || mode === 'page' ? ['daily', 'cumulative'] : [mode]
 const written = []
-for (const kind of kinds) {
-  for (const theme of ['light', 'dark']) {
-    const file = path.join(outDir, `npm-${kind}-${theme}.svg`)
-    await writeFile(file, renderChart(series, theme, kind))
-    written.push(file)
+if (mode !== 'page') {
+  for (const kind of kinds) {
+    for (const theme of ['light', 'dark']) {
+      const file = path.join(outDir, `npm-${kind}-${theme}.svg`)
+      await writeFile(file, renderChart(series, theme, kind))
+      written.push(file)
+    }
   }
 }
 
 if (kinds.includes('daily') && kinds.includes('cumulative')) {
-  const file = path.join(outDir, 'index.html')
+  const file = pageFile || path.join(outDir, 'index.html')
   await writeFile(file, renderPage(series, total))
   written.push(file)
 }
