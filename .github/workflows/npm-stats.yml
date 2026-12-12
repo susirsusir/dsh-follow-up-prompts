@@ -23,9 +23,6 @@ permissions:
 jobs:
   chart:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,7 +38,7 @@ jobs:
               || rm -f /tmp/chart/npm-downloads.json
           fi
 
-      - name: Draw the charts
+      - name: Draw the charts and the page
         run: node scripts/npm-stats.mjs --mode=both --out=/tmp/chart --store=/tmp/chart/npm-downloads.json
 
       - name: Publish to the badges branch
@@ -57,13 +54,31 @@ jobs:
               commit -qm "chore(badges): npm downloads $(date -u +%F)"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
 
+  # Separate job so a Pages hiccup never turns the daily chart update red.
+  pages:
+    needs: chart
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: badges
+
+      - name: Assemble the site
+        run: |
+          mkdir -p /tmp/site
+          cp ./*.svg ./*.html /tmp/site/
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: /tmp/chart
+          path: /tmp/site
 
       - id: deployment
         uses: actions/deploy-pages@v4
