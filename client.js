@@ -59,7 +59,7 @@ window.__ModuleLoader__.load({
       'optimize.modeGroup': 'How far the rewrite goes',
       'optimize.modeClear': 'Clearer',
       'optimize.modeStructure': 'Structure',
-      'optimize.modeClearHint': 'Keep the meaning, only tighten the wording',
+      'optimize.modeClearHint': 'Fill in what the draft omits, keep it one paragraph',
       'optimize.modeStructureHint': 'Allow a short list and implied constraints',
       'optimize.running': 'Optimizing…',
       'optimize.cancel': 'Cancel',
@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
       'optimize.modeGroup': 'How far the rewrite goes',
       'optimize.modeClear': 'Clearer',
       'optimize.modeStructure': 'Structure',
-      'optimize.modeClearHint': 'Keep the meaning, only tighten the wording',
+      'optimize.modeClearHint': 'Fill in what the draft omits, keep it one paragraph',
       'optimize.modeStructureHint': 'Allow a short list and implied constraints',
       'optimize.running': 'Optimizing…',
       'optimize.cancel': 'Cancel',
@@ -129,7 +129,7 @@ window.__ModuleLoader__.load({
       'optimize.modeGroup': '改写幅度',
       'optimize.modeClear': '清晰化',
       'optimize.modeStructure': '补结构',
-      'optimize.modeClearHint': '只改表达，不加内容',
+      'optimize.modeClearHint': '补全省略，不拆条',
       'optimize.modeStructureHint': '允许拆成要点、补上隐含约束',
       'optimize.running': '优化中…',
       'optimize.cancel': '取消',
@@ -318,7 +318,7 @@ window.__ModuleLoader__.load({
       return { text: pieces.join(''), references }
     }
 
-    /** 读回上次选的优化幅度；存不进去或值不认识时按默认档（只改表达）。 */
+    /** 读回上次选的优化幅度；存不进去或值不认识时按默认档（句子层面补全）。 */
     function readOptimizeMode() {
       try {
         const raw = window.localStorage.getItem(OPTIMIZE_MODE_KEY)
@@ -618,7 +618,7 @@ window.__ModuleLoader__.load({
       /** 挂在 document 上的监听只注册一次，这里放它每次按键要读的最新值。 */
       const historyLive = useRef({ texts: EMPTY_TEXTS, draft: '', occurrences: 0 })
 
-      /** 优化幅度：`'clear'` 只理顺表达，`'structure'` 允许拆成要点。 */
+      /** 优化幅度：`'clear'` 在句子层面补全，`'structure'` 允许拆成要点。 */
       const [mode, setMode] = useState(readOptimizeMode)
       /** 优化状态行：null | `{ state:'running' }` | `{ state:'done' }` | `{ state:'notice', text }`。 */
       const [optimize, setOptimize] = useState(null)
