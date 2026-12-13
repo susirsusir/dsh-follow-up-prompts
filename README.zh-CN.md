@@ -52,7 +52,7 @@ plugin_manager install_bundle target=/absolute/path/to/dsh-follow-up-prompts
 
 从 npm 注册表拉取的安装量，自首次发布累加，每天上午自动重画。斜率变陡的地方是发版日，对应 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
-每天的实际下载量（含 7 日均线）单独看：[每日下载图](https://susirsusir.github.io/dsh-follow-up-prompts/)。
+每天的实际下载量（含 7 日均线）单独看：[每日下载图](https://susirsusir.github.io/dsh-follow-up-prompts/)。悬停或点按某天可看当天数字，点击钉住；Tab 进入图表后可用 ← → 逐日查看，Home / End 跳到首尾，Esc 取消钉住。
 
 ## 更新记录
 
