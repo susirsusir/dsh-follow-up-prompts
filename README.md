@@ -27,7 +27,7 @@ Each suggestion is a single piece of text: what you read on the chip is exactly 
 
 ## Requirements
 
-- DeepSeek Harness `>= 0.2.2-rc.5 < 0.3.0` (`engines.dsh`) with the `conversation.input.dock` slot. DSH refuses to install or enable a plugin outside that range unless a version exemption is granted for the exact pair.
+- DeepSeek Harness `>= 0.2.2-rc.5` (`engines.dsh`, a lower bound only) with the `conversation.input.dock` slot. DSH refuses to install or enable a plugin below that version unless a version exemption is granted for the exact pair.
 - No runtime dependencies.
 
 ## Install
@@ -98,7 +98,7 @@ Writing to the session log relies on two internal DSH methods (`session.publicat
 
 - **Not spinning when writes are unavailable**: once the write surface is missing it skips the model call and logs one `[dsh-follow-up-prompts]` warning to the host log, instead of silently producing no suggestions every turn.
 - **Never leaving a half-written event**: a failed write is only a diagnostic line; events always carry `ignorable`, so a reader that does not recognize the type skips it rather than refusing the whole session log.
-- **Pinning the tested minor line**: `engines.dsh` stops at `0.3`, so an incompatible upgrade is caught at install/enable time.
+- **Only a lower bound is declared**: `engines.dsh` names the oldest tested host and caps nothing above it, so a newer DSH still loads the plugin. The host half re-probes every surface it uses (the write surface, `connection.fetch`, `llm.prepareCall`/`listModels`) and degrades to a visible notice, a hidden optimize control, or a `suggest/failed` line instead of breaking the session.
 - **The optimize endpoint is optional**: it is registered through the host's `connection.fetch`. Headless or older hosts do not have it, the route is not registered, and the client hides the control when it sees 404/405 — suggestions and recall keep working.
 
 Run the checks from the source checkout after upgrading DSH (both scripts ship with the repo, not with the npm package):

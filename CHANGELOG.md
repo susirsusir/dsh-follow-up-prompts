@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Only a lower bound is declared.** `engines.dsh` narrows to `>= 0.2.2-rc.5`: a newer DSH keeps loading the plugin instead of being refused at install/enable time, and the runtime re-probes the write surface, `connection.fetch`, and the `llm` methods it needs.
 - **The bar is no longer tied to suggestions.** With a non-empty draft the optimize control is available even when there are no suggestions for this turn (model failed, still running, or dismissed), and it no longer shifts around when cards appear or disappear.
 
 ## [1.5.0] - 2026-12-11

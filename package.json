@@ -9,7 +9,7 @@
     "url": "git+https://github.com/susirsusir/dsh-follow-up-prompts.git"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": ">=0.2.2-rc.5"
   },
   "exports": {
     ".": "./index.js",
