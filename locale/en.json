@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Follow-up prompts",
-    "description": "Suggests follow-up instructions above the composer after each turn. Picked chips append to the draft and join with commas; click again to remove. The hover card also covers ↑↓ history recall.",
+    "description": "Suggests follow-up instructions above the composer after each turn. Picked chips append to the draft and join with commas; click again to remove. The hover card also covers ↑↓ history recall, and ⚡ (Cmd/Ctrl+Shift+Enter) rewrites the draft into a clearer instruction with a one-click restore.",
     "detail": "docs/DETAIL.md"
   }
 }

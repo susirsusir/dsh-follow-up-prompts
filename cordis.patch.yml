@@ -8,3 +8,4 @@
       #   <model>              固定模型，provider 沿用本轮
       # config:
       #   suggestionModel: auto
+      #   optimizeModel: auto   # 「优化提示词」的选型，取值同上

@@ -33,6 +33,16 @@ window.__ModuleLoader__.load({
     const DRAFT_STORAGE_PREFIX = 'dsh.conversation.'
     /** 发出后最多等多久把内容读回来：超过这个窗口就不回填，避免旧草稿在将来某次清空时突然冒出来。 */
     const RESTORE_WINDOW = 10000
+    /** 「优化」接口：与 Host 半的 OPTIMIZE_PATH 完全一致（宿主要求 `/api/` 开头）。 */
+    const OPTIMIZE_ROUTE = '/api/followUpPrompts.optimize'
+    /** 优化幅度的选择存在这里：刷新页面后仍然记得上次选的档。 */
+    const OPTIMIZE_MODE_KEY = 'dsh.follow-up-prompts.optimizeMode'
+    /** 一次优化最多等多久：比 Host 的 30 秒略长，让 Host 的超时先发生，这里只兜断网。 */
+    const OPTIMIZE_TIMEOUT = 40000
+    /** 「已优化 · 还原」在原位留多久：够看清并点还原，又不会一直占着一行。 */
+    const OPTIMIZE_DONE_MS = 15000
+    /** 失败原因在原位留多久。 */
+    const OPTIMIZE_ERROR_MS = 8000
 
     /** 组件内文案兜底（locale 未注册时也能显示英文）。 */
     const FALLBACK = {
@@ -44,6 +54,30 @@ window.__ModuleLoader__.load({
       'nav.next': 'Scroll suggestions right',
       'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now · ↑↓ browses history when empty',
       'notice.unavailable': 'Suggestions unavailable',
+      'optimize.label': 'Optimize',
+      'optimize.hint': 'Rewrite the draft into a clearer instruction (Cmd/Ctrl+Shift+Enter)',
+      'optimize.modeGroup': 'How far the rewrite goes',
+      'optimize.modeClear': 'Clearer',
+      'optimize.modeStructure': 'Structure',
+      'optimize.modeClearHint': 'Keep the meaning, only tighten the wording',
+      'optimize.modeStructureHint': 'Allow a short list and implied constraints',
+      'optimize.running': 'Optimizing…',
+      'optimize.cancel': 'Cancel',
+      'optimize.done': 'Optimized',
+      'optimize.restore': 'Restore',
+      'optimize.stale': 'Draft changed, not overwritten',
+      'optimize.references': 'Inline references would be lost',
+      'optimize.reason.unchanged': 'Already clear',
+      'optimize.reason.empty': 'Nothing to optimize',
+      'optimize.reason.invalid': 'Nothing to optimize',
+      'optimize.reason.tooLong': 'Draft too long to optimize',
+      'optimize.reason.injection': 'Draft skipped: it reads like model instructions',
+      'optimize.reason.marker': 'References would be lost',
+      'optimize.reason.timeout': 'Timed out',
+      'optimize.reason.noRoute': 'No model available',
+      'optimize.reason.busy': 'Already running',
+      'optimize.reason.model': 'Optimization failed',
+      'optimize.reason.network': 'Network unavailable',
     }
 
     /** 两类词典；扁平点分 key，与 locale 服务约定一致。 */
@@ -56,6 +90,30 @@ window.__ModuleLoader__.load({
       'nav.next': 'Scroll suggestions right',
       'hint.rule': 'Click to append to the input; click again to remove · double-click sends · ↑ sends now · ↑↓ browses history when empty',
       'notice.unavailable': 'Suggestions unavailable',
+      'optimize.label': 'Optimize',
+      'optimize.hint': 'Rewrite the draft into a clearer instruction (Cmd/Ctrl+Shift+Enter)',
+      'optimize.modeGroup': 'How far the rewrite goes',
+      'optimize.modeClear': 'Clearer',
+      'optimize.modeStructure': 'Structure',
+      'optimize.modeClearHint': 'Keep the meaning, only tighten the wording',
+      'optimize.modeStructureHint': 'Allow a short list and implied constraints',
+      'optimize.running': 'Optimizing…',
+      'optimize.cancel': 'Cancel',
+      'optimize.done': 'Optimized',
+      'optimize.restore': 'Restore',
+      'optimize.stale': 'Draft changed, not overwritten',
+      'optimize.references': 'Inline references would be lost',
+      'optimize.reason.unchanged': 'Already clear',
+      'optimize.reason.empty': 'Nothing to optimize',
+      'optimize.reason.invalid': 'Nothing to optimize',
+      'optimize.reason.tooLong': 'Draft too long to optimize',
+      'optimize.reason.injection': 'Draft skipped: it reads like model instructions',
+      'optimize.reason.marker': 'References would be lost',
+      'optimize.reason.timeout': 'Timed out',
+      'optimize.reason.network': 'Network unavailable',
+      'optimize.reason.noRoute': 'No model available',
+      'optimize.reason.busy': 'Already running',
+      'optimize.reason.model': 'Optimization failed',
     }
     const zh = {
       'suggestions.label': '后续指令建议',
@@ -66,6 +124,30 @@ window.__ModuleLoader__.load({
       'nav.next': '向右查看更多建议',
       'hint.rule': '点击追加到输入框，再次点击移除 · 双击直接发送 · ↑ 立即发送 · 空输入框 ↑↓ 翻看历史',
       'notice.unavailable': '建议功能不可用',
+      'optimize.label': '优化',
+      'optimize.hint': '把草稿改写成更清晰的指令（Cmd/Ctrl+Shift+Enter）',
+      'optimize.modeGroup': '改写幅度',
+      'optimize.modeClear': '清晰化',
+      'optimize.modeStructure': '补结构',
+      'optimize.modeClearHint': '只改表达，不加内容',
+      'optimize.modeStructureHint': '允许拆成要点、补上隐含约束',
+      'optimize.running': '优化中…',
+      'optimize.cancel': '取消',
+      'optimize.done': '已优化',
+      'optimize.restore': '还原',
+      'optimize.stale': '草稿已修改，未覆盖',
+      'optimize.references': '引用无法保留，未优化',
+      'optimize.reason.unchanged': '已是清晰指令',
+      'optimize.reason.empty': '没有可优化的内容',
+      'optimize.reason.invalid': '没有可优化的内容',
+      'optimize.reason.tooLong': '草稿过长，未优化',
+      'optimize.reason.injection': '草稿疑似指令注入，已跳过',
+      'optimize.reason.marker': '引用无法保留，未优化',
+      'optimize.reason.timeout': '优化超时',
+      'optimize.reason.noRoute': '没有可用的模型',
+      'optimize.reason.busy': '正在优化中',
+      'optimize.reason.model': '优化失败',
+      'optimize.reason.network': '网络不可用',
     }
 
     const CSS = [
@@ -82,7 +164,7 @@ window.__ModuleLoader__.load({
       // 已追加到草稿的卡片：整张卡片描边 + 底色，再点一次就移除。
       '.nsx-card[data-picked="true"]{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary));background:var(--dsw-alias-interactive-bg-hover);}',
       '.nsx-card[data-picked="true"] .nsx-label{color:var(--dsw-alias-label-primary);}',
-      '.nsx-label:focus-visible,.nsx-send:focus-visible,.nsx-nav:focus-visible,.nsx-dismiss:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-label-primary));outline-offset:-2px;}',
+      '.nsx-label:focus-visible,.nsx-send:focus-visible,.nsx-nav:focus-visible,.nsx-dismiss:focus-visible,.nsx-opt-btn:focus-visible,.nsx-opt-mode-btn:focus-visible,.nsx-opt-undo:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-label-primary));outline-offset:-2px;}',
       '.nsx-divider{flex:0 0 auto;align-self:stretch;width:1px;background:var(--dsw-alias-border-l2);}',
       '.nsx-send{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:26px;align-self:stretch;height:auto;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color 120ms ease,color 120ms ease;}',
       '.nsx-send:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}',
@@ -96,6 +178,23 @@ window.__ModuleLoader__.load({
       // 右侧还有未展示的建议（出现 › ）时收起按钮不显形：两者在同一个格子里，同时出现会重叠。
       '.nsx-bar:hover .nsx-dismiss:not([data-held="true"]),.nsx-dismiss:not([data-held="true"]):focus-visible{opacity:1;pointer-events:auto;}',
       '.nsx-dismiss:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}',
+      // 优化按钮：贴着建议条左端，与建议卡同高同描边；图标 + 文字说明它是动作而不是一条建议。
+      '.nsx-opt{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-right:6px;}',
+      '.nsx-opt-btn{display:flex;align-items:center;gap:4px;height:32px;padding:0 12px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;white-space:nowrap;cursor:pointer;transition:background-color 120ms ease,color 120ms ease;}',
+      '.nsx-opt-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}',
+      '.nsx-opt-btn svg{flex:0 0 auto;}',
+      // 运行中可以点它取消：光标换成进度态，颜色淡下去表示这一下是“停”。
+      '.nsx-opt-btn[data-running="true"]{cursor:progress;color:var(--dsw-alias-label-tertiary);}',
+      // 两档：并排的小按钮，选中的那档抬成菜单底色 + 主文字色。
+      '.nsx-opt-mode{display:flex;align-items:center;height:24px;padding:2px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);}',
+      '.nsx-opt-mode-btn{height:20px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:20px;white-space:nowrap;cursor:pointer;transition:background-color 120ms ease,color 120ms ease;}',
+      '.nsx-opt-mode-btn[data-active="true"]{background:var(--dsw-specific-menu);color:var(--dsw-alias-label-primary);}',
+      '.nsx-opt-mode-btn:hover{color:var(--dsw-alias-label-primary);}',
+      // 状态行：优化中 / 已优化 / 失败都只占一行，与按钮等高，整条不跳动。
+      '.nsx-opt-status{display:flex;align-items:center;gap:8px;height:32px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;white-space:nowrap;}',
+      '.nsx-opt-status[data-tone="error"]{max-width:40vw;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary);}',
+      '.nsx-opt-undo{padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary));font:inherit;font-size:13px;line-height:20px;cursor:pointer;text-decoration:underline;text-underline-offset:2px;}',
+      '.nsx-opt-undo:hover{text-decoration-thickness:2px;}',
       '@media (prefers-reduced-motion:no-preference){.nsx-card{animation:nsx-in 140ms ease-out;}@keyframes nsx-in{from{opacity:0;transform:translateY(2px);}to{opacity:1;transform:none;}}}',
       // 写入面不可用时的提示行：与建议卡同高，虚线边框表示这是状态而不是建议。
       '.nsx-notice{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;box-sizing:border-box;height:32px;padding:0 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;}',
@@ -115,6 +214,126 @@ window.__ModuleLoader__.load({
       const chars = Array.from(text)
       if (chars.length <= MAX_CARD_CHARS) return text
       return `${chars.slice(0, MAX_CARD_CHARS).join('')}…`
+    }
+
+    /**
+     * 引用 chip 的占位符。
+     *
+     * 优化的输入只有纯文本：`@` 引用在模型眼里就是一段路径，直接交给它几乎必然被
+     * 改写或删掉。所以先把每个 chip 的文本区间换成 `⟦n⟧`，让它成为一个不可解释的
+     * 记号，回来再按序号换回真正的引用。记号用模型很少自发产出的括号，并要求数量与
+     * 顺序完全对上，对不上就整单放弃——丢引用比不优化糟得多。
+     */
+    const MARKER_TEXT_PATTERN = /⟦(\d{1,2})⟧/g
+    /** 一份草稿里最多这么多个引用；超过就认为不是正常草稿，直接不优化。 */
+    const MARKER_LIMIT = 99
+
+    /** Host 的 reason → 文案 key；认不出的原因一律回落到通用失败文案。 */
+    const OPTIMIZE_REASONS = {
+      unchanged: 'optimize.reason.unchanged',
+      empty: 'optimize.reason.empty',
+      invalid: 'optimize.reason.invalid',
+      'too-long': 'optimize.reason.tooLong',
+      injection: 'optimize.reason.injection',
+      marker: 'optimize.reason.marker',
+      timeout: 'optimize.reason.timeout',
+      'no-route': 'optimize.reason.noRoute',
+      busy: 'optimize.reason.busy',
+      model: 'optimize.reason.model',
+    }
+
+    /**
+     * 把草稿里的引用 chip 换成占位符，交给模型改写。
+     *
+     * 返回 null 表示这份草稿不能安全往返（区间对不上、越界、互相重叠、引用过多），
+     * 调用方据此整单放弃，而不是赌一把把用户的 `@` 弄丢。
+     */
+    function encodeDraft(text, occurrences) {
+      if (!Array.isArray(occurrences) || occurrences.length === 0) {
+        return { text, spans: [] }
+      }
+      if (occurrences.length > MARKER_LIMIT) return null
+      const spans = []
+      for (const occurrence of occurrences) {
+        if (occurrence === null || typeof occurrence !== 'object') return null
+        const offset = Number(occurrence.offset)
+        const length = Number(occurrence.length)
+        const clipboardText = typeof occurrence.clipboardText === 'string' ? occurrence.clipboardText : ''
+        if (!Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length <= 0) return null
+        if (offset + length > text.length) return null
+        if (text.slice(offset, offset + length) !== clipboardText) return null
+        const { occurrenceId, ...reference } = occurrence
+        spans.push({ offset, length, clipboardText, reference })
+      }
+      spans.sort((left, right) => left.offset - right.offset)
+      for (let index = 1; index < spans.length; index += 1) {
+        if (spans[index].offset < spans[index - 1].offset + spans[index - 1].length) return null
+      }
+      const pieces = []
+      const placed = []
+      let cursor = 0
+      for (let index = 0; index < spans.length; index += 1) {
+        const span = spans[index]
+        pieces.push(text.slice(cursor, span.offset), `⟦${index + 1}⟧`)
+        placed.push({ ...span, index: index + 1 })
+        cursor = span.offset + span.length
+      }
+      pieces.push(text.slice(cursor))
+      return { text: pieces.join(''), spans: placed }
+    }
+
+    /**
+     * 把模型改写稿里的占位符换回引用 chip。
+     *
+     * 只接受「数量对上、序号按顺序出现」的改写稿：少一个意味着丢了引用，多一个
+     * 意味着模型编了一个，换序意味着挂错了对象。任何一条不成立都返回 null。
+     */
+    function decodeDraft(rewritten, spans) {
+      const found = []
+      for (const match of rewritten.matchAll(MARKER_TEXT_PATTERN)) {
+        found.push({ index: Number(match[1]), at: match.index, raw: match[0] })
+      }
+      if (!Array.isArray(spans) || spans.length === 0) {
+        return found.length === 0 ? { text: rewritten, references: [] } : null
+      }
+      if (found.length !== spans.length) return null
+      const pieces = []
+      const references = []
+      let cursor = 0
+      let outLength = 0
+      for (let order = 0; order < found.length; order += 1) {
+        const hit = found[order]
+        if (hit.index !== order + 1) return null
+        const span = spans[order]
+        if (span === undefined || span.index !== hit.index) return null
+        const head = rewritten.slice(cursor, hit.at)
+        pieces.push(head)
+        outLength += head.length
+        pieces.push(span.clipboardText)
+        references.push({ ...span.reference, offset: outLength, length: span.clipboardText.length })
+        outLength += span.clipboardText.length
+        cursor = hit.at + hit.raw.length
+      }
+      pieces.push(rewritten.slice(cursor))
+      return { text: pieces.join(''), references }
+    }
+
+    /** 读回上次选的优化幅度；存不进去或值不认识时按默认档（只改表达）。 */
+    function readOptimizeMode() {
+      try {
+        const raw = window.localStorage.getItem(OPTIMIZE_MODE_KEY)
+        return raw === 'structure' ? 'structure' : 'clear'
+      } catch {
+        return 'clear'
+      }
+    }
+
+    function writeOptimizeMode(mode) {
+      try {
+        window.localStorage.setItem(OPTIMIZE_MODE_KEY, mode)
+      } catch {
+        // 存不进去只影响下次打开的默认档，不影响这一次。
+      }
     }
 
     /** 文案里有没有中日韩文字：决定多条建议之间用全角还是半角逗号。 */
@@ -296,6 +515,20 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 优化按钮上的四角星：表示“替我改写”，和警示、收起区分开。 */
+    function SparkleIcon() {
+      return h(
+        'svg',
+        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false },
+        h('path', {
+          d: 'M8 2.2 9.5 6.5 13.8 8 9.5 9.5 8 13.8 6.5 9.5 2.2 8 6.5 6.5 8 2.2Z',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
     /** 输入框上方的建议条。 */
     function FollowUpPromptsDock(props) {
       const { useProjection, useInput, useSession, inputActions, sessionId, t } = props
@@ -304,6 +537,13 @@ window.__ModuleLoader__.load({
       const projection = typeof useProjection === 'function' ? useProjection(PROJECTION_KEY) : undefined
       const draft = typeof useInput === 'function' ? useInput((state) => state.draft) : undefined
       const phase = typeof useInput === 'function' ? useInput((state) => state.phase) : undefined
+      /**
+       * 草稿的修订号：每次真正改动都会加一。
+       *
+       * 优化请求要等模型回复，期间用户可能继续输入；回写之前比对修订号，
+       * 变了就把结果扔掉，不去覆盖用户这段时间敲的字。
+       */
+      const draftRev = typeof useInput === 'function' ? useInput((state) => state.draftRev) : undefined
       /** 草稿里的附件：发送建议时先摘下来，发完再挂回去。 */
       const attachmentIds = typeof useInput === 'function' ? useInput((state) => state.attachmentIds) : undefined
       /** 引用 chip 的投影：拿不到宿主持久化的结构化草稿时，用它至少把 `@` 引用还原。 */
@@ -378,6 +618,27 @@ window.__ModuleLoader__.load({
       /** 挂在 document 上的监听只注册一次，这里放它每次按键要读的最新值。 */
       const historyLive = useRef({ texts: EMPTY_TEXTS, draft: '', occurrences: 0 })
 
+      /** 优化幅度：`'clear'` 只理顺表达，`'structure'` 允许拆成要点。 */
+      const [mode, setMode] = useState(readOptimizeMode)
+      /** 优化状态行：null | `{ state:'running' }` | `{ state:'done' }` | `{ state:'notice', text }`。 */
+      const [optimize, setOptimize] = useState(null)
+      /** 优化前的原稿：只有还能「还原」时才非空。 */
+      const [optimizeOriginal, setOptimizeOriginal] = useState(null)
+      /** 宿主没有这个接口（旧版）：整个控件隐藏，不要留一个点了没反应的按钮。 */
+      const [optimizeMissing, setOptimizeMissing] = useState(false)
+      /** 在途请求的句柄：非空即「正在优化」，再点一次就是取消。 */
+      const optimizeAbort = useRef(null)
+      /** 状态行自动收起的计时器。 */
+      const optimizeTimer = useRef(null)
+      /** 刚写进宿主的改写稿：用来区分「投影回来」与「用户接手编辑」。 */
+      const optimizeWritten = useRef(null)
+      /** 响应序号：取消或发起新请求后，先前那次的结果一律丢弃。 */
+      const optimizeSeq = useRef(0)
+      /** 每次渲染把最新草稿放进这里：await 回来要判断草稿是否已经变了。 */
+      const optimizeLatest = useRef({ draft: '', rev: undefined })
+      /** 快捷键监听只注册一次，这里放一个始终指向最新实现的操作入口。 */
+      const optimizeLive = useRef(() => {})
+
       const hidden = dismissed !== null && dismissed.sessionId === sessionId && dismissed.turn === turn
       /** 右侧还有未展示的建议时，收起按钮与 › 抢同一个格子，先把收起按钮藏起来。 */
       const holdDismiss = !measured || edges.right
@@ -419,6 +680,13 @@ window.__ModuleLoader__.load({
           texts: historyTexts,
           draft: typeof draft === 'string' ? draft : '',
           occurrences: Array.isArray(occurrences) ? occurrences.length : 0,
+        }
+        optimizeLatest.current = {
+          draft: typeof draft === 'string' ? draft : '',
+          rev: draftRev,
+        }
+        optimizeLive.current = () => {
+          void runOptimize()
         }
       })
 
@@ -666,6 +934,243 @@ window.__ModuleLoader__.load({
         [flushAttachments, restoreDraft],
       )
 
+      /** 收起优化状态行并停掉计时器；在途请求一并取消。 */
+      const resetOptimize = useCallback(() => {
+        const active = optimizeAbort.current
+        optimizeAbort.current = null
+        if (active !== null) {
+          try {
+            active.abort()
+          } catch {
+            // abort 不该抛；真抛了也不影响把界面恢复干净。
+          }
+        }
+        if (optimizeTimer.current !== null) {
+          clearTimeout(optimizeTimer.current)
+          optimizeTimer.current = null
+        }
+        optimizeWritten.current = null
+        setOptimize(null)
+        setOptimizeOriginal(null)
+      }, [])
+
+      /** 让状态行在 ms 毫秒后自己消失（「还原」入口一起收起）。 */
+      const armOptimizeTimer = useCallback((ms) => {
+        if (optimizeTimer.current !== null) clearTimeout(optimizeTimer.current)
+        optimizeTimer.current = setTimeout(() => {
+          optimizeTimer.current = null
+          optimizeWritten.current = null
+          setOptimize(null)
+          setOptimizeOriginal(null)
+        }, ms)
+      }, [])
+
+      /** 把一条失败原因显示在按钮原位。 */
+      const noticeOptimize = useCallback(
+        (key) => {
+          setOptimize({ state: 'notice', text: translate(key) })
+          armOptimizeTimer(OPTIMIZE_ERROR_MS)
+        },
+        [armOptimizeTimer, translate],
+      )
+
+      /**
+       * 请求一次改写：把当前草稿交给 Host，成功后原地替换并留一个「还原」。
+       *
+       * 开头那几个判断都只提示、不动草稿：空草稿没什么可改；命令草稿（`/xxx`）
+       * 由宿主自己解释；带引用块（粘贴的整段引用）的草稿重排段落会让引用定位失真。
+       */
+      const runOptimize = useCallback(async () => {
+        // 正在跑时再点一次就是取消。
+        if (optimizeAbort.current !== null) {
+          resetOptimize()
+          return
+        }
+        const text = typeof draft === 'string' ? draft : ''
+        const trimmed = text.trim()
+        if (trimmed === '' || trimmed.startsWith('/')) return
+        if (typeof phase === 'string' && phase !== 'plain') return
+        const stash = captureDraft()
+        // 行内引用（chip）靠占位符保住；对不上位置、重叠、或超过 99 个就不动草稿。
+        const encoded = encodeDraft(text, occurrences)
+        if (encoded === null) {
+          noticeOptimize('optimize.references')
+          return
+        }
+        if (typeof fetch !== 'function') {
+          noticeOptimize('optimize.reason.model')
+          return
+        }
+        const baseline = { draft: text, rev: draftRev }
+        const controller = typeof AbortController === 'function' ? new AbortController() : null
+        optimizeSeq.current += 1
+        const seq = optimizeSeq.current
+        optimizeAbort.current = controller
+        setOptimize({ state: 'running' })
+        setOptimizeOriginal(null)
+        let status = 0
+        let payload
+        let failed = false
+        try {
+          const timeout = setTimeout(() => {
+            try {
+              controller?.abort()
+            } catch {
+              // 只影响这次请求能否及时结束，同 resetOptimize。
+            }
+          }, OPTIMIZE_TIMEOUT)
+          try {
+            const response = await fetch(OPTIMIZE_ROUTE, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json', accept: 'application/json' },
+              body: JSON.stringify({ sessionId, text: encoded.text, mode }),
+              signal: controller?.signal,
+            })
+            status = response.status
+            payload = await response.json().catch(() => undefined)
+          } finally {
+            clearTimeout(timeout)
+          }
+        } catch {
+          failed = true
+        }
+        // 已经取消、或又发了一次：这次的结果作废。
+        if (optimizeSeq.current !== seq) return
+        optimizeAbort.current = null
+        if (status === 404 || status === 405) {
+          // 宿主没挂这个接口（旧版插件包）：藏掉控件，别留一个点了没反应的按钮。
+          setOptimizeMissing(true)
+          setOptimize(null)
+          return
+        }
+        const live = optimizeLatest.current
+        const moved = live.draft !== baseline.draft || live.rev !== baseline.rev
+        if (failed) {
+          if (moved) setOptimize(null)
+          else noticeOptimize('optimize.reason.network')
+          return
+        }
+        const body = payload === null || typeof payload !== 'object' ? undefined : payload
+        if (status !== 200 || body === undefined || body.ok !== true || typeof body.text !== 'string') {
+          const reason = body !== undefined && typeof body.reason === 'string' ? body.reason : ''
+          noticeOptimize(OPTIMIZE_REASONS[reason] ?? 'optimize.reason.model')
+          return
+        }
+        if (moved) {
+          noticeOptimize('optimize.stale')
+          return
+        }
+        const decoded = decodeDraft(body.text, encoded.spans)
+        if (decoded === null) {
+          noticeOptimize('optimize.reason.marker')
+          return
+        }
+        if (decoded.text.trim() === '' || decoded.text === baseline.draft) {
+          noticeOptimize('optimize.reason.unchanged')
+          return
+        }
+        const next = decoded.references.length > 0 ? { text: decoded.text, references: decoded.references } : decoded.text
+        optimizeWritten.current = decoded.text
+        try {
+          inputActions.setDraft(next)
+        } catch {
+          optimizeWritten.current = null
+          noticeOptimize('optimize.reason.model')
+          return
+        }
+        setOptimizeOriginal(stash)
+        setOptimize({ state: 'done' })
+        armOptimizeTimer(OPTIMIZE_DONE_MS)
+        // 收起状态下用快捷键改了一遍：把这一条带回来，「还原」得有地方点。
+        if (hidden) setDismissed(null)
+      }, [
+        armOptimizeTimer,
+        captureDraft,
+        draft,
+        draftRev,
+        hidden,
+        inputActions,
+        mode,
+        noticeOptimize,
+        occurrences,
+        phase,
+        resetOptimize,
+        sessionId,
+      ])
+
+      /** 还原到优化前的原稿：只在「已优化」还看得见时可点。 */
+      const restoreOptimized = useCallback(() => {
+        const stash = optimizeOriginal
+        if (stash === null) return
+        if (optimizeTimer.current !== null) {
+          clearTimeout(optimizeTimer.current)
+          optimizeTimer.current = null
+        }
+        optimizeWritten.current = null
+        setOptimize(null)
+        setOptimizeOriginal(null)
+        restoreDraft(stash)
+      }, [optimizeOriginal, restoreDraft])
+
+      /** 切换优化幅度：这一档记住，下次打开页面还是它。 */
+      const chooseMode = useCallback((next) => {
+        const value = next === 'structure' ? 'structure' : 'clear'
+        setMode(value)
+        writeOptimizeMode(value)
+      }, [])
+
+      // 换会话或换一轮：上一轮的优化状态不跨轮保留，在途请求也停掉。
+      useEffect(() => {
+        optimizeSeq.current += 1
+        resetOptimize()
+      }, [sessionId, turn, resetOptimize])
+
+      /**
+       * 草稿被改动时不保留「已优化 · 还原」。
+       *
+       * 两个例外：投影刚把我们写的改写稿送回来（那是它自己）；以及正在运行时
+       * 用户改草稿（结果回来会因修订号变化被丢掉，这里不动状态）。
+       */
+      useEffect(() => {
+        if (typeof draft !== 'string') return
+        const written = optimizeWritten.current
+        if (written !== null) {
+          if (draft === written) return
+          optimizeWritten.current = null
+        }
+        if (optimizeTimer.current !== null) {
+          clearTimeout(optimizeTimer.current)
+          optimizeTimer.current = null
+        }
+        setOptimize((prev) => (prev !== null && prev.state !== 'running' ? null : prev))
+        setOptimizeOriginal((prev) => (prev === null ? prev : null))
+      }, [draft])
+
+      // Cmd/Ctrl+Shift+Enter：焦点在输入框里时优化当前草稿。
+      // 用捕获阶段：编辑器的 keymap 可能先在冒泡阶段把 Enter 当换行消费掉。
+      useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const onKeyDown = (event) => {
+          if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+          if (!(event.metaKey || event.ctrlKey) || !event.shiftKey) return
+          if (event.key !== 'Enter') return
+          const target = event.target
+          const editable =
+            target !== null && target !== undefined && typeof target.closest === 'function'
+              ? target.closest('[data-composer-input]')
+              : null
+          if (editable === null) return
+          event.preventDefault()
+          event.stopPropagation()
+          optimizeLive.current()
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => {
+          document.removeEventListener('keydown', onKeyDown, true)
+        }
+      }, [])
+
       // setDraft 通过编辑器异步投影回 InputState，等草稿真的变了再提交；
       // 没发出去（宿主忙/审批，或草稿根本没落到编辑器）时不覆盖用户的草稿，先还原再让用户决定。
       useEffect(() => {
@@ -785,6 +1290,17 @@ window.__ModuleLoader__.load({
         () => () => {
           if (hintTimer.current !== null) clearTimeout(hintTimer.current)
           if (clickTimer.current !== null) clearTimeout(clickTimer.current)
+          if (optimizeTimer.current !== null) clearTimeout(optimizeTimer.current)
+          const active = optimizeAbort.current
+          optimizeAbort.current = null
+          if (active !== null) {
+            try {
+              active.abort()
+            } catch {
+              // 卸载路径上不能再抛出去。
+            }
+          }
+          optimizeSeq.current += 1
           restoreRef.current = null
         },
         [],
@@ -923,10 +1439,6 @@ window.__ModuleLoader__.load({
           ),
         )
       }
-      if (items.length === 0) return null
-      if (running) return null
-      if (asking) return null
-
       const cards = []
       for (let index = 0; index < items.length; index += 1) {
         const item = items[index]
@@ -990,7 +1502,99 @@ window.__ModuleLoader__.load({
           ),
         )
       }
-      if (cards.length === 0) return null
+      /**
+       * 优化控件只依赖草稿本身，不依赖建议：建议还没生成、正在生成、或本轮建议
+       * 已被收起时，草稿仍然可以优化。四个条件缺一不可——有内容、不是命令草稿、
+       * 宿主处在可编辑阶段、接口确实挂上了。
+       */
+      const canOptimize =
+        !optimizeMissing &&
+        typeof draft === 'string' &&
+        draft.trim() !== '' &&
+        !draft.trim().startsWith('/') &&
+        (typeof phase !== 'string' || phase === 'plain')
+      /** 建议卡只在轮次结束、也没有在等用户回答时出现；优化不受这条限制。 */
+      const showCards = cards.length > 0 && !running && !asking
+      if (!showCards && !canOptimize) return null
+
+      /** 幅度两档之一：选中的那档用底色 + 主文字色标出来。 */
+      const modeButton = (value, label, title) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'nsx-opt-mode-btn',
+            'data-active': mode === value ? 'true' : undefined,
+            'aria-pressed': mode === value ? 'true' : 'false',
+            title,
+            onClick: () => chooseMode(value),
+          },
+          label,
+        )
+
+      /**
+       * 优化控件：左边是动作，右边是幅度，再右边是状态。
+       *
+       * 三种状态共用按钮那一个格子：运行中（再点一次取消）、已优化（可还原）、
+       * 失败原因（几秒后自己消失）。高度一致，整条不会因为状态变化而跳动。
+       */
+      const optimizeNode = canOptimize
+        ? h(
+            'div',
+            { className: 'nsx-opt' },
+            optimize !== null && optimize.state === 'running'
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'nsx-opt-btn',
+                    'data-running': 'true',
+                    title: translate('optimize.cancel'),
+                    'aria-label': translate('optimize.cancel'),
+                    onClick: resetOptimize,
+                  },
+                  translate('optimize.running'),
+                )
+              : optimize !== null && optimize.state === 'done'
+                ? h(
+                    'div',
+                    { className: 'nsx-opt-status', role: 'status' },
+                    h('span', null, translate('optimize.done')),
+                    h(
+                      'button',
+                      { type: 'button', className: 'nsx-opt-undo', onClick: restoreOptimized },
+                      translate('optimize.restore'),
+                    ),
+                  )
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'nsx-opt-btn',
+                      title: translate('optimize.hint'),
+                      'aria-label': translate('optimize.hint'),
+                      onClick: () => {
+                        void runOptimize()
+                      },
+                    },
+                    h(SparkleIcon),
+                    translate('optimize.label'),
+                  ),
+            h(
+              'div',
+              { className: 'nsx-opt-mode', role: 'group', 'aria-label': translate('optimize.modeGroup') },
+              modeButton('clear', translate('optimize.modeClear'), translate('optimize.modeClearHint')),
+              modeButton('structure', translate('optimize.modeStructure'), translate('optimize.modeStructureHint')),
+            ),
+            optimize !== null && optimize.state === 'notice'
+              ? h(
+                  'div',
+                  { className: 'nsx-opt-status', 'data-tone': 'error', role: 'status', title: optimize.text },
+                  optimize.text,
+                )
+              : null,
+          )
+        : null
 
       const hintNode =
         hint !== null && createPortal !== null
@@ -1020,51 +1624,56 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'nsx-bar' },
-          h(
-            'div',
-            { className: 'nsx-row', role: 'group', 'aria-label': translate('suggestions.label') },
-            edges.left
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'nsx-nav nsx-nav-prev',
-                    title: translate('nav.prev'),
-                    'aria-label': translate('nav.prev'),
-                    onClick: () => scrollToEdge('start'),
-                  },
-                  h(ChevronLeftIcon),
-                )
-              : null,
-            h('div', { className: 'nsx-viewport', ref: viewportRef }, cards),
-            edges.right
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'nsx-nav nsx-nav-next',
-                    title: translate('nav.next'),
-                    'aria-label': translate('nav.next'),
-                    onClick: () => scrollToEdge('end'),
-                  },
-                  h(ChevronRightIcon),
-                )
-              : null,
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'nsx-dismiss',
-              title: translate('suggestion.dismiss'),
-              'aria-label': translate('suggestion.dismiss'),
-              'aria-hidden': holdDismiss ? 'true' : undefined,
-              'data-held': holdDismiss ? 'true' : undefined,
-              tabIndex: holdDismiss ? -1 : 0,
-              onClick: dismiss,
-            },
-            h(CloseIcon),
-          ),
+          optimizeNode,
+          showCards
+            ? h(
+                'div',
+                { className: 'nsx-row', role: 'group', 'aria-label': translate('suggestions.label') },
+                edges.left
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nsx-nav nsx-nav-prev',
+                        title: translate('nav.prev'),
+                        'aria-label': translate('nav.prev'),
+                        onClick: () => scrollToEdge('start'),
+                      },
+                      h(ChevronLeftIcon),
+                    )
+                  : null,
+                h('div', { className: 'nsx-viewport', ref: viewportRef }, cards),
+                edges.right
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nsx-nav nsx-nav-next',
+                        title: translate('nav.next'),
+                        'aria-label': translate('nav.next'),
+                        onClick: () => scrollToEdge('end'),
+                      },
+                      h(ChevronRightIcon),
+                    )
+                  : null,
+              )
+            : null,
+          showCards
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nsx-dismiss',
+                  title: translate('suggestion.dismiss'),
+                  'aria-label': translate('suggestion.dismiss'),
+                  'aria-hidden': holdDismiss ? 'true' : undefined,
+                  'data-held': holdDismiss ? 'true' : undefined,
+                  tabIndex: holdDismiss ? -1 : 0,
+                  onClick: dismiss,
+                },
+                h(CloseIcon),
+              )
+            : null,
         ),
         hintNode,
       )

@@ -23,6 +23,7 @@ Each suggestion is a single piece of text: what you read on the chip is exactly 
 - **Press ↑ / ↓ to walk back through what you sent** — with an empty composer, `↑` recalls your most recent message, and again goes further back until the oldest one (it stops there). `↓` moves toward the newest; one more `↓` after the newest clears the composer and leaves recall mode. Only plain text you sent yourself in this session is kept (`@` references, attachments and quote blocks cannot be restored), and it never bleeds between sessions. Typing anything exits recall mode, so work in progress is never overwritten. The history lives in the session log, so it survives a page reload and a DSH restart.
 - **Click › / ‹** — when the chips do not fit, the row scrolls sideways. The right arrow jumps to the last suggestion, the left arrow jumps back to the first. Each arrow only appears when there really is more content in that direction; the scrollbar itself stays hidden.
 - **Hover, then click ×** — hides the row for the current turn. `Esc` does the same. While a right arrow is showing (more chips to the right), the `×` stays out of the way — the two share the same spot — and comes back once the row is scrolled to the end.
+- **Click `⚡` or press `Cmd/Ctrl+Shift+Enter` to optimize the draft** — the draft is handed to the model and comes back as a clearer instruction, replaced in place; a "Restore" on the bar puts the previous draft back. Two levels of ambition sit on the right: `Clearer` only tightens wording, `Structure` may split it into a short list and spell out implied constraints; the choice is remembered. `@` references travel with the text — each one becomes a placeholder while the model works and is re-attached at its new offset afterwards; if that cannot be guaranteed, the rewrite is dropped rather than losing a reference. Empty drafts and `/` commands are not optimized.
 
 ## Requirements
 
@@ -69,11 +70,14 @@ Every release and what changed in it: [CHANGELOG.md](CHANGELOG.md) (Chinese: [CH
 | Host | `index.js` | A separate `promptHistory` projection folds the text a human sent in the session, which backs `↑` / `↓` recall; it is independent of the suggestions, so recall keeps working when suggestions are unavailable. |
 | Client | `client.js` | Renders the chips in `conversation.input.dock` (order 30), using theme tokens only. |
 | Client | `client.js` | Listens for `↑` / `↓` on `document` (bubble phase, so keys already consumed by a menu or an IME are left alone) and writes the recalled text through `setDraft`. |
+| Host | `index.js` | Registers `POST /api/followUpPrompts.optimize`: validates the input and the draft's structure, calls the model once, validates the result; it never writes session state. |
+| Client | `client.js` | Renders the optimize control on the bar, sends each `@` reference as a `⟦n⟧` placeholder, and re-attaches the references at their new offsets; the previous draft can be restored for 15 seconds. |
 
 Details:
 
 - The model call prefers a lightweight model from the session's provider (`auto` by default: ids containing `flash`/`mini`/`lite`/`small`/`instant`/`turbo`/`haiku`/`nano`/`fast` win; the session model is used when none is available), drops the turn's reasoning effort to the cheapest level the model declares (usually `off`, which DeepSeek maps to `thinking: disabled`), and is capped at 1024 tokens with a 30 second timeout. Suggestions are short copies, not reasoning tasks; leaving the turn's `high` effort on made reasoning models spend the whole budget thinking and return empty text.
 - `suggestionModel` in the patch entry's `config` pins the choice: `auto` (default), `session` (keep the turn's model), `provider/model`, or `model`.
+- `optimizeModel` does the same for optimize requests; the default `auto` prefers a cheap model on the session's provider and falls back to the session model, then to the deployment default.
 - At most five suggestions are kept: three single instructions always get a slot, and up to two **combined** ones fill the rest. The row scrolls sideways when they do not fit.
 - A combined suggestion merges two or three of the single ones into one instruction the user can send as-is — but only when they can actually be done together. Choices that answer the same question differently (push vs. don't push, option A vs. option B) are never merged, and an awkward merge is dropped rather than padded: three good singles beat a forced combination.
 - Suggestions carry one text field (`prompt`) only, so the chip text and the sent text can never diverge.
@@ -82,6 +86,10 @@ Details:
 - On `turn/start` the previous row is cleared and any in-flight request is aborted, so stale suggestions never flash back.
 - If the model returns something unparsable, the row simply does not appear.
 - Failed turns get recovery-oriented suggestions; aborted turns are skipped, and the row hides while a question from `userQuestions` is still open.
+- Optimizing touches only the composer draft and never writes to the session log: an unavailable model, a timeout, a dropped placeholder, or an edit made while waiting all produce a one-line notice and leave the draft untouched. One rewrite runs at a time per session; clicking again while it runs cancels it.
+- `optimizeModel` picks the model for optimizing (same values as `suggestionModel`, default `auto`). Input is capped at 4000 characters, output at 1024 tokens, with a 30-second timeout; a draft that reads like instructions to the model (e.g. "ignore the above") is skipped instead of being sent through the rewriter.
+- Drafts shorter than 20 characters borrow the previous turn (200 characters of the question and of the answer each) so "add a test" can be rewritten into something specific; longer drafts are sent alone, since history would only pull the rewrite off target.
+- The segments sent to the model carry a random tag (`<draft-…>`), so a `</draft>` pasted into the draft cannot close the data segment; tags echoed back by the model are stripped before the rewrite is judged.
 - Prompt history keeps only plain text from `user/message` events whose source is a human: tool output, subagents and injected messages are skipped, bare commands such as `/compact` are skipped too (ones with arguments are kept). Entries are de-duplicated by exact text, keeping the latest occurrence, and capped at 50.
 
 ## Compatibility and self-checks
@@ -91,13 +99,14 @@ Writing to the session log relies on two internal DSH methods (`session.publicat
 - **Not spinning when writes are unavailable**: once the write surface is missing it skips the model call and logs one `[dsh-follow-up-prompts]` warning to the host log, instead of silently producing no suggestions every turn.
 - **Never leaving a half-written event**: a failed write is only a diagnostic line; events always carry `ignorable`, so a reader that does not recognize the type skips it rather than refusing the whole session log.
 - **Pinning the tested minor line**: `engines.dsh` stops at `0.3`, so an incompatible upgrade is caught at install/enable time.
+- **The optimize endpoint is optional**: it is registered through the host's `connection.fetch`. Headless or older hosts do not have it, the route is not registered, and the client hides the control when it sees 404/405 — suggestions and recall keep working.
 
 Run the checks from the source checkout after upgrading DSH (both scripts ship with the repo, not with the npm package):
 
 ```
 npm run canary     # read-only scan: are events still ignorable, is any legacy type present
 npm run selftest   # fake host: write surface present/missing/throwing, model selection, timeout
-npm run client-selftest  # mini React: draft and attachments come back after clicking ↑
+npm run client-selftest  # mini React: draft and attachments come back after clicking ↑, references move with an optimized draft
 ```
 
 `canary` exits non-zero only when it finds events that would make a session unreadable; it scans sessions modified in the last 14 days (`--days N`, `--all` for everything).
@@ -122,7 +131,7 @@ CHANGELOG.zh-CN.md  Release history (Chinese)
 docs/RELEASE.md     Release checklist for bumping a version
 scripts/canary.mjs  Post-upgrade check (read-only session-log scan)
 scripts/selftest.mjs  Fake-host check of the write surface, model selection and timeout
-scripts/client-selftest.mjs  Client check: draft and attachments restored after ↑
+scripts/client-selftest.mjs  Client check: draft/attachments restored after ↑, references kept when optimizing
 icon.svg            Plugin icon
 ```
 

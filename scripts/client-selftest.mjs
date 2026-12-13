@@ -561,4 +561,91 @@ log('I 正在问用户')
   console.log('ok: 问用户时隐藏、答完后恢复')
 }
 
+
+// J. 优化：引用 chip 换成占位符送出，回来后按新位置挂回，并且可还原
+log('J 优化草稿')
+{
+  const reference = { offset: 7, length: 7, label: '@foo.ts', source: 'file', ref: 'f1', clipboardText: '@foo.ts' }
+  const host = makeHost({
+    doc: { text: '把这段写清楚 @foo.ts', references: [reference] },
+    occurrences: [{ occurrenceId: 'o1', ...reference }],
+  })
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init })
+    return { status: 200, json: async () => ({ ok: true, text: '请把这段说明写清楚，参考 ⟦1⟧。' }) }
+  }
+  mount(host, projection)
+  assert.equal(findByClass(tree, 'nsx-opt-btn').props['data-running'], undefined, 'idle: plain button')
+  findByClass(tree, 'nsx-opt-btn').props.onClick()
+  await sleep(20)
+  flush()
+
+  const sent = JSON.parse(requests[0].init.body)
+  assert.equal(sent.text, '把这段写清楚 ⟦1⟧', 'chip becomes its marker before leaving the page')
+  assert.equal(sent.mode, 'clear', 'default mode is the light one')
+  assert.equal(sent.sessionId, 's1', 'request carries the session so the host can pick the route')
+
+  const written = host.calls.filter(([name]) => name === 'setDraft').at(-1)
+  assert.deepEqual(
+    written[1],
+    { text: '请把这段说明写清楚，参考 @foo.ts。', references: [{ ...reference, offset: 13 }] },
+    'marker comes back as a chip at its new offset',
+  )
+  assert.equal(findByClass(tree, 'nsx-opt-status').props.children[0].props.children[0], 'Optimized')
+
+  // 还原：把优化前的结构快照原样放回去。
+  findByClass(tree, 'nsx-opt-undo').props.onClick()
+  flush()
+  assert.deepEqual(
+    host.calls.filter(([name]) => name === 'setDraft').at(-1)[1],
+    host.state.doc,
+    'undo restores the pre-optimize draft',
+  )
+
+  // 幅度切到「结构」：写进 localStorage，下次打开还是这一档。
+  const modeButton = (label) =>
+    findAllByClass(tree, 'nsx-opt-mode-btn').find((node) => [].concat(node.props.children)[0] === label)
+  modeButton('Structure').props.onClick()
+  flush()
+  assert.equal(storage.get('dsh.follow-up-prompts.optimizeMode'), 'structure')
+  assert.equal(modeButton('Structure').props['data-active'], 'true', 'active mode is marked')
+  assert.equal(modeButton('Clearer').props['data-active'], undefined, 'the other mode is not')
+  console.log('ok: 占位符回填引用、还原、幅度切换持久化')
+}
+
+// K. 优化失败：只提示，不动草稿；没有接口时整条隐藏
+log('K 优化失败')
+{
+  const host = makeHost({ doc: { text: '改我', references: [] } })
+  globalThis.fetch = async () => ({ status: 200, json: async () => ({ ok: false, reason: 'too-long' }) })
+  mount(host, projection)
+  findByClass(tree, 'nsx-opt-btn').props.onClick()
+  await sleep(20)
+  flush()
+  assert.ok(!host.calls.some(([name]) => name === 'setDraft'), 'failure leaves the draft untouched')
+  const notice = findByClass(tree, 'nsx-opt-status')
+  assert.equal(notice.props['data-tone'], 'error')
+  assert.equal([].concat(notice.props.children)[0], 'Draft too long to optimize')
+
+  // 旧版宿主没挂接口：藏掉控件，建议照常。
+  const legacy = makeHost({ doc: { text: '改我', references: [] } })
+  globalThis.fetch = async () => ({ status: 404, json: async () => undefined })
+  mount(legacy, projection)
+  findByClass(tree, 'nsx-opt-btn').props.onClick()
+  await sleep(20)
+  flush()
+  assert.equal(findByClass(tree, 'nsx-opt-btn'), null, 'missing route hides the control')
+  assert.ok(findByClass(tree, 'nsx-card') !== null, 'suggestions still render on an old host')
+
+  // 空草稿：控件不出现，建议条也不因为草稿为空而消失。
+  const empty = makeHost({ doc: { text: '', references: [] } })
+  mount(empty, projection)
+  assert.equal(findByClass(tree, 'nsx-opt-btn'), null, 'nothing to optimize when the draft is empty')
+  assert.ok(findByClass(tree, 'nsx-card') !== null, 'suggestions unaffected by an empty draft')
+  console.log('ok: 失败只提示、旧宿主隐藏、空草稿隐藏')
+  // 收尾：重挂一次触发清理，别让失败提示的定时器拖住进程。
+  mount(makeHost({ doc: { text: '', references: [] } }), projection)
+}
+
 console.log('\nALL PASSED')
