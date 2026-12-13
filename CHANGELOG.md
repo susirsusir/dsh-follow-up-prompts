@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
 ### Added
 
 - **Optimize the draft.** A `⚡` button (also `Cmd/Ctrl+Shift+Enter`) sits at the left of the suggestion bar: it rewrites the draft into a clearer instruction, replaces it in place, and leaves a "Restore" that puts the previous draft back. Two levels of ambition — `Clearer` fills in what the draft leaves implicit while staying one paragraph, `Structure` may split it into a short list and spell out implied constraints; the rewrite may run to 3x / 4x the draft's length, and the choice is remembered.

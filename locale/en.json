@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Follow-up prompts",
-    "description": "Suggests follow-up instructions above the composer after each turn. Picked chips append to the draft and join with commas; click again to remove. The hover card also covers ↑↓ history recall, and ⚡ (Cmd/Ctrl+Shift+Enter) rewrites the draft into a clearer instruction with a one-click restore.",
+    "description": "Suggests follow-up instructions above the composer after each turn. Picked chips append to the draft and join with commas; click again to remove. The hover card also covers ↑↓ history recall. ⚡ (Cmd/Ctrl+Shift+Enter) rewrites the draft into a clearer instruction — two levels, Clearer (fills in what the draft leaves implicit) or Structure (may split it into a short list); @ references are preserved, and the previous draft comes back with one click.",
     "detail": "docs/DETAIL.md"
   }
 }
