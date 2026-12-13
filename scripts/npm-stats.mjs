@@ -408,13 +408,16 @@ while (series.length > 1 && series[series.length - 1].v === 0 && series[series.l
 
 const total = series.reduce((a, b) => a + b.v, 0)
 
-await mkdir(path.dirname(storePath), { recursive: true })
-await mkdir(outDir, { recursive: true })
-await writeFile(storePath, JSON.stringify({ package: pkg, updated: today, days: store.days }, null, 0) + '\n')
+const dry = Boolean(args.dry)
+if (!dry) {
+  await mkdir(path.dirname(storePath), { recursive: true })
+  await mkdir(outDir, { recursive: true })
+  await writeFile(storePath, JSON.stringify({ package: pkg, updated: today, days: store.days }, null, 0) + '\n')
+}
 
 const kinds = mode === 'both' || mode === 'page' ? ['daily', 'cumulative'] : [mode]
 const written = []
-if (mode !== 'page') {
+if (!dry && mode !== 'page') {
   for (const kind of kinds) {
     for (const theme of ['light', 'dark']) {
       const file = path.join(outDir, `npm-${kind}-${theme}.svg`)
@@ -424,11 +427,11 @@ if (mode !== 'page') {
   }
 }
 
-if (kinds.includes('daily') && kinds.includes('cumulative')) {
+if (!dry && kinds.includes('daily') && kinds.includes('cumulative')) {
   const file = pageFile || path.join(outDir, 'index.html')
   await writeFile(file, renderPage(series, total))
   written.push(file)
 }
 
-console.log(`${pkg}: ${series.length} days ${series[0].day} → ${series[series.length - 1].day}, ${total.toLocaleString('en-US')} downloads`)
+console.log(`${pkg}: ${series.length} days ${series[0].day} → ${series[series.length - 1].day}, ${total.toLocaleString('en-US')} downloads${dry ? ' (dry run, nothing written)' : ''}`)
 console.log(written.join('\n'))
