@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-follow-up-prompts · npm downloads</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e;
+    --line: #d1d9e0; --card: #f6f8fa;
+    --chart-canvas: #ffffff; --chart-grid: #eaecef; --chart-axis: #d0d7de;
+    --chart-text: #57606a; --chart-faint: #8b949e; --chart-fill: #7cb3f4;
+    --chart-line: #a8cbf7; --chart-accent: #1f6feb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --card: #151b23;
+      --chart-canvas: #0d1117; --chart-grid: #21262d; --chart-axis: #30363d;
+      --chart-text: #8b949e; --chart-faint: #6e7681; --chart-fill: #388bfd;
+      --chart-line: #2f5f9e; --chart-accent: #79c0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 868px; margin: 0 auto; padding: 56px 24px 72px; }
+  h1 { margin: 0 0 6px; font-size: 21px; letter-spacing: -0.01em; }
+  .sub { margin: 0 0 34px; color: var(--muted); font-size: 13px; }
+  figure { margin: 0 0 34px; }
+  .frame { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .frame svg { display: block; width: 100%; height: auto; }
+  .hint { margin: 26px 0 13px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+  .readout { margin: 0 0 9px; min-height: 17px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .readout b { color: var(--fg); font-weight: 600; }
+  .readout .tag { margin-left: 7px; padding: 0 7px; border: 1px solid var(--chart-accent); border-radius: 999px; color: var(--chart-accent); font-size: 11px; vertical-align: 1px; }
+  .frame svg:focus-visible { outline: 2px solid var(--chart-accent); outline-offset: 3px; border-radius: 4px; }
+  figcaption { margin-top: 10px; color: var(--muted); font-size: 12.5px; }
+  details.alldays { border-top: 1px solid var(--line); padding-top: 14px; margin: 0 0 30px; }
+  details.alldays summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  details.alldays summary:hover { color: var(--fg); }
+  details.alldays table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  details.alldays th, details.alldays td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+  details.alldays th { color: var(--muted); font-weight: 500; }
+  details.alldays th:first-child, details.alldays td:first-child { text-align: left; }
+  details.alldays tbody tr:last-child td { border-bottom: none; }
+  ul.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 34px; padding: 0; list-style: none; }
+  ul.stats li { padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  ul.stats b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  ul.stats span { color: var(--muted); font-size: 12px; }
+  footer { margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+  footer a { color: inherit; }
+  @media (max-width: 560px) {
+    ul.stats { grid-template-columns: 1fr; }
+    .frame { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .frame svg { min-width: 560px; }
+  }
+</style>
+<main>
+  <h1>dsh-follow-up-prompts</h1>
+  <p class="sub">npm downloads · 数据截至 2026-12-25</p>
+
+  <ul class="stats">
+    <li><b>3,164</b><span>total downloads · 累计</span></li>
+    <li><b>186</b><span>last 7 days · 近 7 天</span></li>
+    <li><b>715</b><span>best day · 2026-11-23</span></li>
+  </ul>
+
+  <p class="hint">悬停或点按预览当天，点击钉住，方向键 ← → 逐日 · hover or tap a day, click to pin it, arrow keys step through days.</p>
+
+  <figure>
+    <p class="readout" id="r-daily"></p>
+    <div class="frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 260" width="820" height="260" class="chart" data-chart="daily" role="img" aria-label="dsh-follow-up-prompts npm downloads" tabindex="0">
+  <rect x="0" y="0" width="820" height="260" fill="var(--chart-canvas)"/>
+  <g font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="var(--chart-text)">
+           <rect x="52" y="4" width="9" height="9" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/>
+           <text x="67" y="13">daily</text>
+           <line x1="114" y1="8.5" x2="128" y2="8.5" stroke="var(--chart-accent)" stroke-width="2" stroke-linecap="round"/>
+           <text x="134" y="13">7-day average</text>
+         </g>
+  <line x1="52" y1="230" x2="798" y2="230" stroke="var(--chart-grid)" stroke-width="1"/><text x="42" y="233.5" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">0</text><line x1="52" y1="178.5" x2="798" y2="178.5" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="182" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">200</text><line x1="52" y1="127" x2="798" y2="127" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="130.5" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">400</text><line x1="52" y1="75.5" x2="798" y2="75.5" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="79" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">600</text><line x1="52" y1="24" x2="798" y2="24" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="27.5" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">800</text>
+  <line x1="52" y1="230" x2="798" y2="230" stroke="var(--chart-axis)" stroke-width="1"/>
+  <text x="58.5" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="start" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">11/23</text><text x="195.9" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">11/29</text><text x="356.3" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/06</text><text x="493.7" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/12</text><text x="654.1" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/19</text><text x="791.5" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/25</text>
+  <rect class="bar" data-i="0" x="52" y="45.9" width="13" height="184.1" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="1" x="74.9" y="213.3" width="13" height="16.7" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="2" x="97.8" y="217.9" width="13" height="12.1" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="3" x="120.7" y="220.2" width="13" height="9.8" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="4" x="143.6" y="224.3" width="13" height="5.7" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="5" x="166.5" y="176.4" width="13" height="53.6" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="6" x="189.4" y="221.5" width="13" height="8.5" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="7" x="212.3" y="218.2" width="13" height="11.8" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="8" x="235.3" y="221.2" width="13" height="8.8" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="9" x="258.2" y="106.7" width="13" height="123.3" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="10" x="281.1" y="213" width="13" height="17" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="11" x="304" y="220" width="13" height="10" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="12" x="326.9" y="213" width="13" height="17" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="13" x="349.8" y="221.8" width="13" height="8.2" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="14" x="372.7" y="225.4" width="13" height="4.6" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="15" x="395.6" y="192.1" width="13" height="37.9" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="16" x="418.5" y="218.4" width="13" height="11.6" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="17" x="441.4" y="218.7" width="13" height="11.3" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="18" x="464.3" y="167.7" width="13" height="62.3" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="19" x="487.2" y="217.1" width="13" height="12.9" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="20" x="510.1" y="176.7" width="13" height="53.3" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="21" x="533" y="215.8" width="13" height="14.2" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="22" x="555.9" y="205" width="13" height="25" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="23" x="578.8" y="205.8" width="13" height="24.2" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="24" x="601.8" y="217.1" width="13" height="12.9" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="25" x="624.7" y="220" width="13" height="10" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="26" x="647.6" y="225.4" width="13" height="4.6" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="27" x="670.5" y="221.8" width="13" height="8.2" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="28" x="693.4" y="225.1" width="13" height="4.9" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="29" x="716.3" y="224.6" width="13" height="5.4" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="30" x="739.2" y="222.8" width="13" height="7.2" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="31" x="762.1" y="221.8" width="13" height="8.2" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><rect class="bar" data-i="32" x="785" y="220.7" width="13" height="9.3" rx="1.5" fill="var(--chart-fill)" fill-opacity="0.85"/><path d="M58.5,45.9 L81.4,129.6 L104.3,159 L127.2,174.3 L150.1,184.3 L173,183 L195.9,188.5 L218.8,213.1 L241.8,214.3 L264.7,198.4 L287.6,197.3 L310.5,196.7 L333.4,201.9 L356.3,202 L379.2,203 L402.1,198.8 L425,214.8 L447.9,215.6 L470.8,208.1 L493.7,208.7 L516.6,202.3 L539.5,200.9 L562.4,202.8 L585.3,201 L608.3,200.8 L631.2,208.2 L654.1,209.4 L677,215.8 L699.9,217.2 L722.8,220 L745.7,222.4 L768.6,223 L791.5,223.2" fill="none" stroke="var(--chart-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  
+  <line class="cross" x1="0" y1="24" x2="0" y2="230" stroke="var(--chart-accent)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/><rect class="hit" pointer-events="all" x="52" y="24" width="18.2" height="206" fill="transparent" data-i="0" data-day="2026-11-23" data-v="715" data-acc="715" data-ma="715" data-y="45.9"/><rect class="hit" pointer-events="all" x="69.8" y="24" width="23.3" height="206" fill="transparent" data-i="1" data-day="2026-11-24" data-v="65" data-acc="65" data-ma="390" data-y="213.3"/><rect class="hit" pointer-events="all" x="92.7" y="24" width="23.3" height="206" fill="transparent" data-i="2" data-day="2026-11-25" data-v="47" data-acc="47" data-ma="276" data-y="217.9"/><rect class="hit" pointer-events="all" x="115.6" y="24" width="23.3" height="206" fill="transparent" data-i="3" data-day="2026-11-26" data-v="38" data-acc="38" data-ma="216" data-y="220.2"/><rect class="hit" pointer-events="all" x="138.5" y="24" width="23.3" height="206" fill="transparent" data-i="4" data-day="2026-11-27" data-v="22" data-acc="22" data-ma="177" data-y="224.3"/><rect class="hit" pointer-events="all" x="161.4" y="24" width="23.3" height="206" fill="transparent" data-i="5" data-day="2026-11-28" data-v="208" data-acc="208" data-ma="183" data-y="176.4"/><rect class="hit" pointer-events="all" x="184.3" y="24" width="23.3" height="206" fill="transparent" data-i="6" data-day="2026-11-29" data-v="33" data-acc="33" data-ma="161" data-y="221.5"/><rect class="hit" pointer-events="all" x="207.2" y="24" width="23.3" height="206" fill="transparent" data-i="7" data-day="2026-11-30" data-v="46" data-acc="46" data-ma="66" data-y="218.2"/><rect class="hit" pointer-events="all" x="230.1" y="24" width="23.3" height="206" fill="transparent" data-i="8" data-day="2026-12-01" data-v="34" data-acc="34" data-ma="61" data-y="221.2"/><rect class="hit" pointer-events="all" x="253" y="24" width="23.3" height="206" fill="transparent" data-i="9" data-day="2026-12-02" data-v="479" data-acc="479" data-ma="123" data-y="106.7"/><rect class="hit" pointer-events="all" x="275.9" y="24" width="23.3" height="206" fill="transparent" data-i="10" data-day="2026-12-03" data-v="66" data-acc="66" data-ma="127" data-y="213"/><rect class="hit" pointer-events="all" x="298.8" y="24" width="23.3" height="206" fill="transparent" data-i="11" data-day="2026-12-04" data-v="39" data-acc="39" data-ma="129" data-y="220"/><rect class="hit" pointer-events="all" x="321.7" y="24" width="23.3" height="206" fill="transparent" data-i="12" data-day="2026-12-05" data-v="66" data-acc="66" data-ma="109" data-y="213"/><rect class="hit" pointer-events="all" x="344.6" y="24" width="23.3" height="206" fill="transparent" data-i="13" data-day="2026-12-06" data-v="32" data-acc="32" data-ma="109" data-y="221.8"/><rect class="hit" pointer-events="all" x="367.5" y="24" width="23.3" height="206" fill="transparent" data-i="14" data-day="2026-12-07" data-v="18" data-acc="18" data-ma="105" data-y="225.4"/><rect class="hit" pointer-events="all" x="390.4" y="24" width="23.3" height="206" fill="transparent" data-i="15" data-day="2026-12-08" data-v="147" data-acc="147" data-ma="121" data-y="192.1"/><rect class="hit" pointer-events="all" x="413.3" y="24" width="23.3" height="206" fill="transparent" data-i="16" data-day="2026-12-09" data-v="45" data-acc="45" data-ma="59" data-y="218.4"/><rect class="hit" pointer-events="all" x="436.3" y="24" width="23.3" height="206" fill="transparent" data-i="17" data-day="2026-12-10" data-v="44" data-acc="44" data-ma="56" data-y="218.7"/><rect class="hit" pointer-events="all" x="459.2" y="24" width="23.3" height="206" fill="transparent" data-i="18" data-day="2026-12-11" data-v="242" data-acc="242" data-ma="85" data-y="167.7"/><rect class="hit" pointer-events="all" x="482.1" y="24" width="23.3" height="206" fill="transparent" data-i="19" data-day="2026-12-12" data-v="50" data-acc="50" data-ma="83" data-y="217.1"/><rect class="hit" pointer-events="all" x="505" y="24" width="23.3" height="206" fill="transparent" data-i="20" data-day="2026-12-13" data-v="207" data-acc="207" data-ma="108" data-y="176.7"/><rect class="hit" pointer-events="all" x="527.9" y="24" width="23.3" height="206" fill="transparent" data-i="21" data-day="2026-12-14" data-v="55" data-acc="55" data-ma="113" data-y="215.8"/><rect class="hit" pointer-events="all" x="550.8" y="24" width="23.3" height="206" fill="transparent" data-i="22" data-day="2026-12-15" data-v="97" data-acc="97" data-ma="106" data-y="205"/><rect class="hit" pointer-events="all" x="573.7" y="24" width="23.3" height="206" fill="transparent" data-i="23" data-day="2026-12-16" data-v="94" data-acc="94" data-ma="113" data-y="205.8"/><rect class="hit" pointer-events="all" x="596.6" y="24" width="23.3" height="206" fill="transparent" data-i="24" data-day="2026-12-17" data-v="50" data-acc="50" data-ma="114" data-y="217.1"/><rect class="hit" pointer-events="all" x="619.5" y="24" width="23.3" height="206" fill="transparent" data-i="25" data-day="2026-12-18" data-v="39" data-acc="39" data-ma="85" data-y="220"/><rect class="hit" pointer-events="all" x="642.4" y="24" width="23.3" height="206" fill="transparent" data-i="26" data-day="2026-12-19" data-v="18" data-acc="18" data-ma="80" data-y="225.4"/><rect class="hit" pointer-events="all" x="665.3" y="24" width="23.3" height="206" fill="transparent" data-i="27" data-day="2026-12-20" data-v="32" data-acc="32" data-ma="55" data-y="221.8"/><rect class="hit" pointer-events="all" x="688.2" y="24" width="23.3" height="206" fill="transparent" data-i="28" data-day="2026-12-21" data-v="19" data-acc="19" data-ma="50" data-y="225.1"/><rect class="hit" pointer-events="all" x="711.1" y="24" width="23.3" height="206" fill="transparent" data-i="29" data-day="2026-12-22" data-v="21" data-acc="21" data-ma="39" data-y="224.6"/><rect class="hit" pointer-events="all" x="734" y="24" width="23.3" height="206" fill="transparent" data-i="30" data-day="2026-12-23" data-v="28" data-acc="28" data-ma="30" data-y="222.8"/><rect class="hit" pointer-events="all" x="756.9" y="24" width="23.3" height="206" fill="transparent" data-i="31" data-day="2026-12-24" data-v="32" data-acc="32" data-ma="27" data-y="221.8"/><rect class="hit" pointer-events="all" x="779.8" y="24" width="18.2" height="206" fill="transparent" data-i="32" data-day="2026-12-25" data-v="36" data-acc="36" data-ma="27" data-y="220.7"/>
+</svg>
+</div>
+    <figcaption>每天的实际下载量，折线是 7 日移动平均 · Downloads per day, the line is a 7-day average.</figcaption>
+  </figure>
+
+  <figure>
+    <p class="readout" id="r-cumulative"></p>
+    <div class="frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 260" width="820" height="260" class="chart" data-chart="cumulative" role="img" aria-label="dsh-follow-up-prompts npm downloads" tabindex="0">
+  <rect x="0" y="0" width="820" height="260" fill="none"/>
+  <text x="52" y="13" fill="var(--chart-text)" font-size="11" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">cumulative downloads</text>
+  <line x1="52" y1="230" x2="798" y2="230" stroke="var(--chart-grid)" stroke-width="1"/><text x="42" y="233.5" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">0</text><line x1="52" y1="178.5" x2="798" y2="178.5" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="182" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">1,000</text><line x1="52" y1="127" x2="798" y2="127" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="130.5" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">2,000</text><line x1="52" y1="75.5" x2="798" y2="75.5" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="79" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">3,000</text><line x1="52" y1="24" x2="798" y2="24" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 4"/><text x="42" y="27.5" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">4,000</text>
+  <line x1="52" y1="230" x2="798" y2="230" stroke="var(--chart-axis)" stroke-width="1"/>
+  <text x="52" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="start" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">11/23</text><text x="191.9" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">11/29</text><text x="355.1" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/06</text><text x="494.9" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/12</text><text x="658.1" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/19</text><text x="798" y="248" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">12/25</text>
+  <path d="M52,230 L52,193.2 L75.3,189.8 L98.6,187.4 L121.9,185.5 L145.3,184.3 L168.6,173.6 L191.9,171.9 L215.2,169.5 L238.5,167.8 L261.8,143.1 L285.1,139.7 L308.4,137.7 L331.8,134.3 L355.1,132.7 L378.4,131.7 L401.7,124.2 L425,121.9 L448.3,119.6 L471.6,107.1 L494.9,104.5 L518.3,93.9 L541.6,91.1 L564.9,86.1 L588.2,81.2 L611.5,78.6 L634.8,76.6 L658.1,75.7 L681.4,74.1 L704.8,73.1 L728.1,72 L751.4,70.6 L774.7,68.9 L798,67.1 L798,230 Z" fill="var(--chart-fill)" fill-opacity="0.24"/><path d="M52,193.2 L75.3,189.8 L98.6,187.4 L121.9,185.5 L145.3,184.3 L168.6,173.6 L191.9,171.9 L215.2,169.5 L238.5,167.8 L261.8,143.1 L285.1,139.7 L308.4,137.7 L331.8,134.3 L355.1,132.7 L378.4,131.7 L401.7,124.2 L425,121.9 L448.3,119.6 L471.6,107.1 L494.9,104.5 L518.3,93.9 L541.6,91.1 L564.9,86.1 L588.2,81.2 L611.5,78.6 L634.8,76.6 L658.1,75.7 L681.4,74.1 L704.8,73.1 L728.1,72 L751.4,70.6 L774.7,68.9 L798,67.1" fill="none" stroke="var(--chart-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="798" cy="67.1" r="3" fill="var(--chart-accent)"/>
+  <text x="794" y="58.099999999999994" fill="var(--chart-faint)" font-size="10.5" text-anchor="end" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">3,164</text>
+  <line class="cross" x1="0" y1="24" x2="0" y2="230" stroke="var(--chart-accent)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/><circle class="pin" cx="0" cy="0" r="3.5" fill="var(--chart-accent)" opacity="0"/><rect class="hit" pointer-events="all" x="52" y="24" width="11.7" height="206" fill="transparent" data-i="0" data-day="2026-11-23" data-v="715" data-acc="715" data-ma="0" data-y="193.2"/><rect class="hit" pointer-events="all" x="63.7" y="24" width="23.3" height="206" fill="transparent" data-i="1" data-day="2026-11-24" data-v="65" data-acc="780" data-ma="0" data-y="189.8"/><rect class="hit" pointer-events="all" x="87" y="24" width="23.3" height="206" fill="transparent" data-i="2" data-day="2026-11-25" data-v="47" data-acc="827" data-ma="0" data-y="187.4"/><rect class="hit" pointer-events="all" x="110.3" y="24" width="23.3" height="206" fill="transparent" data-i="3" data-day="2026-11-26" data-v="38" data-acc="865" data-ma="0" data-y="185.5"/><rect class="hit" pointer-events="all" x="133.6" y="24" width="23.3" height="206" fill="transparent" data-i="4" data-day="2026-11-27" data-v="22" data-acc="887" data-ma="0" data-y="184.3"/><rect class="hit" pointer-events="all" x="156.9" y="24" width="23.3" height="206" fill="transparent" data-i="5" data-day="2026-11-28" data-v="208" data-acc="1095" data-ma="0" data-y="173.6"/><rect class="hit" pointer-events="all" x="180.2" y="24" width="23.3" height="206" fill="transparent" data-i="6" data-day="2026-11-29" data-v="33" data-acc="1128" data-ma="0" data-y="171.9"/><rect class="hit" pointer-events="all" x="203.5" y="24" width="23.3" height="206" fill="transparent" data-i="7" data-day="2026-11-30" data-v="46" data-acc="1174" data-ma="0" data-y="169.5"/><rect class="hit" pointer-events="all" x="226.8" y="24" width="23.3" height="206" fill="transparent" data-i="8" data-day="2026-12-01" data-v="34" data-acc="1208" data-ma="0" data-y="167.8"/><rect class="hit" pointer-events="all" x="250.2" y="24" width="23.3" height="206" fill="transparent" data-i="9" data-day="2026-12-02" data-v="479" data-acc="1687" data-ma="0" data-y="143.1"/><rect class="hit" pointer-events="all" x="273.5" y="24" width="23.3" height="206" fill="transparent" data-i="10" data-day="2026-12-03" data-v="66" data-acc="1753" data-ma="0" data-y="139.7"/><rect class="hit" pointer-events="all" x="296.8" y="24" width="23.3" height="206" fill="transparent" data-i="11" data-day="2026-12-04" data-v="39" data-acc="1792" data-ma="0" data-y="137.7"/><rect class="hit" pointer-events="all" x="320.1" y="24" width="23.3" height="206" fill="transparent" data-i="12" data-day="2026-12-05" data-v="66" data-acc="1858" data-ma="0" data-y="134.3"/><rect class="hit" pointer-events="all" x="343.4" y="24" width="23.3" height="206" fill="transparent" data-i="13" data-day="2026-12-06" data-v="32" data-acc="1890" data-ma="0" data-y="132.7"/><rect class="hit" pointer-events="all" x="366.7" y="24" width="23.3" height="206" fill="transparent" data-i="14" data-day="2026-12-07" data-v="18" data-acc="1908" data-ma="0" data-y="131.7"/><rect class="hit" pointer-events="all" x="390" y="24" width="23.3" height="206" fill="transparent" data-i="15" data-day="2026-12-08" data-v="147" data-acc="2055" data-ma="0" data-y="124.2"/><rect class="hit" pointer-events="all" x="413.3" y="24" width="23.3" height="206" fill="transparent" data-i="16" data-day="2026-12-09" data-v="45" data-acc="2100" data-ma="0" data-y="121.9"/><rect class="hit" pointer-events="all" x="436.7" y="24" width="23.3" height="206" fill="transparent" data-i="17" data-day="2026-12-10" data-v="44" data-acc="2144" data-ma="0" data-y="119.6"/><rect class="hit" pointer-events="all" x="460" y="24" width="23.3" height="206" fill="transparent" data-i="18" data-day="2026-12-11" data-v="242" data-acc="2386" data-ma="0" data-y="107.1"/><rect class="hit" pointer-events="all" x="483.3" y="24" width="23.3" height="206" fill="transparent" data-i="19" data-day="2026-12-12" data-v="50" data-acc="2436" data-ma="0" data-y="104.5"/><rect class="hit" pointer-events="all" x="506.6" y="24" width="23.3" height="206" fill="transparent" data-i="20" data-day="2026-12-13" data-v="207" data-acc="2643" data-ma="0" data-y="93.9"/><rect class="hit" pointer-events="all" x="529.9" y="24" width="23.3" height="206" fill="transparent" data-i="21" data-day="2026-12-14" data-v="55" data-acc="2698" data-ma="0" data-y="91.1"/><rect class="hit" pointer-events="all" x="553.2" y="24" width="23.3" height="206" fill="transparent" data-i="22" data-day="2026-12-15" data-v="97" data-acc="2795" data-ma="0" data-y="86.1"/><rect class="hit" pointer-events="all" x="576.5" y="24" width="23.3" height="206" fill="transparent" data-i="23" data-day="2026-12-16" data-v="94" data-acc="2889" data-ma="0" data-y="81.2"/><rect class="hit" pointer-events="all" x="599.8" y="24" width="23.3" height="206" fill="transparent" data-i="24" data-day="2026-12-17" data-v="50" data-acc="2939" data-ma="0" data-y="78.6"/><rect class="hit" pointer-events="all" x="623.2" y="24" width="23.3" height="206" fill="transparent" data-i="25" data-day="2026-12-18" data-v="39" data-acc="2978" data-ma="0" data-y="76.6"/><rect class="hit" pointer-events="all" x="646.5" y="24" width="23.3" height="206" fill="transparent" data-i="26" data-day="2026-12-19" data-v="18" data-acc="2996" data-ma="0" data-y="75.7"/><rect class="hit" pointer-events="all" x="669.8" y="24" width="23.3" height="206" fill="transparent" data-i="27" data-day="2026-12-20" data-v="32" data-acc="3028" data-ma="0" data-y="74.1"/><rect class="hit" pointer-events="all" x="693.1" y="24" width="23.3" height="206" fill="transparent" data-i="28" data-day="2026-12-21" data-v="19" data-acc="3047" data-ma="0" data-y="73.1"/><rect class="hit" pointer-events="all" x="716.4" y="24" width="23.3" height="206" fill="transparent" data-i="29" data-day="2026-12-22" data-v="21" data-acc="3068" data-ma="0" data-y="72"/><rect class="hit" pointer-events="all" x="739.7" y="24" width="23.3" height="206" fill="transparent" data-i="30" data-day="2026-12-23" data-v="28" data-acc="3096" data-ma="0" data-y="70.6"/><rect class="hit" pointer-events="all" x="763" y="24" width="23.3" height="206" fill="transparent" data-i="31" data-day="2026-12-24" data-v="32" data-acc="3128" data-ma="0" data-y="68.9"/><rect class="hit" pointer-events="all" x="786.3" y="24" width="11.7" height="206" fill="transparent" data-i="32" data-day="2026-12-25" data-v="36" data-acc="3164" data-ma="0" data-y="67.1"/>
+</svg>
+</div>
+    <figcaption>同一份数据，自首次发布累加 · The same series, cumulated since the first release.</figcaption>
+  </figure>
+
+  <details class="alldays">
+    <summary>全部数据 · all days</summary>
+    <table>
+      <thead><tr><th>date</th><th>daily</th><th>7-day avg</th><th>running total</th></tr></thead>
+      <tbody>
+<tr><td>2026-12-25</td><td>36</td><td>27</td><td>3,164</td></tr>
+<tr><td>2026-12-24</td><td>32</td><td>27</td><td>3,128</td></tr>
+<tr><td>2026-12-23</td><td>28</td><td>30</td><td>3,096</td></tr>
+<tr><td>2026-12-22</td><td>21</td><td>39</td><td>3,068</td></tr>
+<tr><td>2026-12-21</td><td>19</td><td>50</td><td>3,047</td></tr>
+<tr><td>2026-12-20</td><td>32</td><td>55</td><td>3,028</td></tr>
+<tr><td>2026-12-19</td><td>18</td><td>80</td><td>2,996</td></tr>
+<tr><td>2026-12-18</td><td>39</td><td>85</td><td>2,978</td></tr>
+<tr><td>2026-12-17</td><td>50</td><td>114</td><td>2,939</td></tr>
+<tr><td>2026-12-16</td><td>94</td><td>113</td><td>2,889</td></tr>
+<tr><td>2026-12-15</td><td>97</td><td>106</td><td>2,795</td></tr>
+<tr><td>2026-12-14</td><td>55</td><td>113</td><td>2,698</td></tr>
+<tr><td>2026-12-13</td><td>207</td><td>108</td><td>2,643</td></tr>
+<tr><td>2026-12-12</td><td>50</td><td>83</td><td>2,436</td></tr>
+<tr><td>2026-12-11</td><td>242</td><td>85</td><td>2,386</td></tr>
+<tr><td>2026-12-10</td><td>44</td><td>56</td><td>2,144</td></tr>
+<tr><td>2026-12-09</td><td>45</td><td>59</td><td>2,100</td></tr>
+<tr><td>2026-12-08</td><td>147</td><td>121</td><td>2,055</td></tr>
+<tr><td>2026-12-07</td><td>18</td><td>105</td><td>1,908</td></tr>
+<tr><td>2026-12-06</td><td>32</td><td>109</td><td>1,890</td></tr>
+<tr><td>2026-12-05</td><td>66</td><td>109</td><td>1,858</td></tr>
+<tr><td>2026-12-04</td><td>39</td><td>129</td><td>1,792</td></tr>
+<tr><td>2026-12-03</td><td>66</td><td>127</td><td>1,753</td></tr>
+<tr><td>2026-12-02</td><td>479</td><td>123</td><td>1,687</td></tr>
+<tr><td>2026-12-01</td><td>34</td><td>61</td><td>1,208</td></tr>
+<tr><td>2026-11-30</td><td>46</td><td>66</td><td>1,174</td></tr>
+<tr><td>2026-11-29</td><td>33</td><td>161</td><td>1,128</td></tr>
+<tr><td>2026-11-28</td><td>208</td><td>183</td><td>1,095</td></tr>
+<tr><td>2026-11-27</td><td>22</td><td>177</td><td>887</td></tr>
+<tr><td>2026-11-26</td><td>38</td><td>216</td><td>865</td></tr>
+<tr><td>2026-11-25</td><td>47</td><td>276</td><td>827</td></tr>
+<tr><td>2026-11-24</td><td>65</td><td>390</td><td>780</td></tr>
+<tr><td>2026-11-23</td><td>715</td><td>715</td><td>715</td></tr>
+      </tbody>
+    </table>
+  </details>
+
+  <footer>
+    <a href="https://github.com/susirsusir/dsh-follow-up-prompts">Repository</a> ·
+    <a href="https://github.com/susirsusir/dsh-follow-up-prompts/blob/main/CHANGELOG.md">Changelog</a> ·
+    redrawn every morning by GitHub Actions
+  </footer>
+</main>
+<script>
+(() => {
+  const fmt = (n) => Number(n).toLocaleString('en-US')
+  for (const svg of document.querySelectorAll('svg.chart')) {
+    const kind = svg.dataset.chart
+    const out = document.getElementById('r-' + kind)
+    const hits = [...svg.querySelectorAll('.hit')]
+    const bars = [...svg.querySelectorAll('.bar')]
+    const cross = svg.querySelector('.cross')
+    const pin = svg.querySelector('.pin')
+    if (!out || !hits.length || !cross) continue
+    /* index of the day the visitor pinned, or -1. Hover previews a day without
+       touching the pin; leaving the chart falls back to the pin, or the newest
+       day when nothing is pinned. */
+    let pinned = -1
+    const paint = (h) => {
+      const d = h.dataset
+      const held = pinned >= 0 && Number(d.i) === pinned
+      out.innerHTML = (kind === 'daily'
+        ? '<b>' + d.day + '</b> · 当天 ' + fmt(d.v) + ' · 7 日均 ' + fmt(d.ma)
+        : '<b>' + d.day + '</b> · 累计 ' + fmt(d.acc) + ' · 当天 +' + fmt(d.v))
+        + (held ? ' <span class="tag">已钉住 · pinned</span>' : '')
+      const cx = Number(h.getAttribute('x')) + Number(h.getAttribute('width')) / 2
+      cross.setAttribute('x1', cx)
+      cross.setAttribute('x2', cx)
+      cross.setAttribute('opacity', '1')
+      cross.setAttribute('stroke-dasharray', held ? 'none' : '3 3')
+      if (pin) {
+        pin.setAttribute('cx', cx)
+        pin.setAttribute('cy', d.y)
+        pin.setAttribute('opacity', '1')
+      }
+      for (const b of bars) b.setAttribute('fill-opacity', b.dataset.i === d.i ? '0.95' : '0.28')
+    }
+    const settle = () => {
+      const i = pinned >= 0 ? pinned : hits.length - 1
+      paint(hits[i])
+      if (pinned < 0) {
+        cross.setAttribute('opacity', '0')
+        if (pin) pin.setAttribute('opacity', '0')
+        for (const b of bars) b.setAttribute('fill-opacity', '0.85')
+      }
+    }
+    hits.forEach((h, i) => {
+      h.addEventListener('pointerenter', () => paint(h))
+      h.addEventListener('pointerdown', (e) => {
+        e.preventDefault()
+        pinned = pinned === i ? -1 : i
+        settle()
+      })
+    })
+    svg.addEventListener('pointerleave', settle)
+    svg.addEventListener('keydown', (e) => {
+      const n = hits.length
+      const cur = pinned >= 0 ? pinned : n - 1
+      let next = null
+      if (e.key === 'ArrowRight') next = Math.min(n - 1, cur + 1)
+      else if (e.key === 'ArrowLeft') next = Math.max(0, cur - 1)
+      else if (e.key === 'Home') next = 0
+      else if (e.key === 'End') next = n - 1
+      else if (e.key === 'Escape') { pinned = -1; settle(); return }
+      if (next === null) return
+      e.preventDefault()
+      pinned = next
+      settle()
+    })
+    settle()
+  }
+})()
+</script>
+</html>
