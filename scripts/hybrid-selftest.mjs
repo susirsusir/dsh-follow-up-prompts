@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { apply } from '../index.js'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const testDir = mkdtempSync(join(tmpdir(), 'fup-hybrid-test-'))
+process.env.DSH_FOLLOW_UP_PROMPTS_LOG_FILE = join(testDir, 'debug.log')
+process.env.DSH_FOLLOW_UP_PROMPTS_METRICS_FILE = join(testDir, 'metrics.jsonl')
+const { apply } = await import('../index.js')
 
 const TOOL = 'set_follow_up_prompts'
 const KIND = 'dsh-follow-up-prompts/agent-v1'
@@ -238,6 +244,38 @@ await test('回合中加载时从投影恢复轮次与工具状态', async () =>
   h.end(h.session, 7); await wait()
   assert.deepEqual(h.prompts(), ['补充测试', '更新文档'])
   assert.equal(h.calls.length, 0)
+})
+
+await test('计时带会话轮次、续答用量，未测量保留 null', async () => {
+  const h = harness(); h.start()
+  h.fire({ type: 'tool/call', time: 1000, data: { turn: 1, name: TOOL, callId: 'timed' } })
+  h.fire({ type: 'tool/result', time: 1007, data: { turn: 1, message: { toolCallId: 'timed', content: [{ type: 'text',
+    text: JSON.stringify({ kind: KIND, turn: 1, suggestions: next }) }] } } })
+  h.fire({ type: 'assistant/message', time: 1200, data: { turn: 1, usage: { inputTokens: 123, outputTokens: 45 },
+    message: { content: [{ type: 'text', text: '完成' }] } } })
+  h.fire({ type: 'turn/end', time: 1250, data: { turn: 1, reason: { kind: 'completed' } } })
+  const rows = readFileSync(process.env.DSH_FOLLOW_UP_PROMPTS_METRICS_FILE, 'utf8').trim().split('\n').map(JSON.parse)
+  const last = rows.at(-1)
+  assert.equal(last.sessionId, h.session.id); assert.equal(last.turn, 1)
+  assert.equal(last.toolMs, 7); assert.equal(last.submitToEndMs, 243)
+  assert.equal(last.generationMs, null); assert.equal(last.postTurnMs, 0)
+  assert.equal(last.continuationRequests, 1)
+  assert.equal(last.continuationInputTokens, 123); assert.equal(last.continuationOutputTokens, 45)
+  assert.equal(last.turnMs, null) // Synthetic timestamps precede start; no fabricated negative duration.
+  assert.ok(rows.some((row) => row.source === 'model' && row.attempts === 1 && Number.isFinite(row.generationMs)))
+  assert.ok(rows.some((row) => row.outcome === 'suppressed' && row.items === 0))
+})
+
+await test('部分用量不冒充完整合计，加载覆盖可识别', async () => {
+  const h = harness(); h.start(); await h.submit(next)
+  h.fire({ type: 'assistant/message', data: { turn: 1, message: { content: [] } } })
+  h.fire({ type: 'assistant/message', data: { turn: 1, usage: { inputTokens: 10, outputTokens: 20 }, message: { content: [] } } })
+  h.end()
+  const rows = readFileSync(process.env.DSH_FOLLOW_UP_PROMPTS_METRICS_FILE, 'utf8').trim().split('\n').map(JSON.parse)
+  assert.equal(rows.at(-1).continuationInputTokens, null)
+  assert.equal(rows.at(-1).continuationOutputTokens, null)
+  assert.equal(rows.at(-1).measurementCoverage, 'full')
+  assert.ok(rows.some((row) => row.measurementCoverage === 'partial'))
 })
 
 console.log(`\nALL PASSED (${tests.length} groups)`)

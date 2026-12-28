@@ -83,9 +83,36 @@ patch 条目的 `config.suggestionMode` 可设为 `model`（默认，行为不�
 - 这是**普通工具，不会结束回合**。标准 `tool/result` JSON 由 DSH 持久化，`followUpPrompts` 投影只在 `completed` 回合发布有效提交。
 - PTC 模式读取 `tool/ptc-dispatch` 嵌套结果；外层程序成功收尾保留候选，后续嵌套工具操作或外层失败使候选失效。
 - 未提交、结果无效、提交后出现其他 `tool/call` 或 `tool/result`、或真人新消息，都会使提交失效并改走独立生成器。`error` 走原恢复建议生成器，`aborted` 不显示；新轮清空旧建议。
+- 本地诊断可在浏览器 `localStorage` 设置 `dsh.follow-up-prompts.showSource=1`，显示来源徽章与卡片颜色；正式默认隐藏。来源始终保留在本地计时记录中，旧会话没有来源时不显示诊断标识。
 - `tools` 服务不存在时 hybrid 自然兜底。主 Agent 路径不依赖 private session commit，fallback 仍依赖。普通工具可能引入一次主模型续答，**不能承诺省钱**；此路径**尚未在真实 provider 实测**。
 
 下面的独立生成器说明适用于默认 `model` 模式及 hybrid 兜底。
+
+### 持续验证 hybrid 耗时
+
+每轮后端结果追加到系统临时目录的 `dsh-follow-up-prompts.metrics.jsonl`，只记录会话 ID、轮次、来源、数量、耗时和用量，不记录建议正文。可用以下命令查看最近七天，或按会话筛选：
+
+```bash
+npm run timing-report
+npm run timing-report -- --session <sessionId> --days 7
+npm run timing-report -- --json
+npm run timing-selftest
+```
+
+| 指标 | 口径 |
+| --- | --- |
+| `toolMs` | 提交工具的日志调用到结果耗时，含执行与日志流程，不是主模型写建议的时间 |
+| `submitToEndMs` | 最后有效提交结果到回合结束，含主模型续答与其他等待 |
+| `turnMs` | 整轮起止时间，包含主任务，不能归因于建议功能 |
+| `postTurnMs` | 回合结束到后端建议可用；Agent 路径在结束事件发布，计为 0；不是卡片渲染时间 |
+| `generationMs` / `attempts` | 独立生成器含选型、请求与解析的耗时，以及实际请求尝试次数；Agent 路径为 null / 0 |
+| `continuationRequests` / `continuation*Tokens` | 有效提交后的已提交助手消息数及其可获得用量；不包含未提交的失败请求，不能视为因建议而新增的净成本 |
+
+报表按会话与轮次去重，并分别汇总来源、结果及耗时中位数/P95。缺失计时保留 null。旧日志无法补算主模型写建议时间，客户端真实可见时间尚未采集。对比同类型任务的两种模式，而不是直接把不同任务的整轮耗时相减。
+
+`measurementCoverage: partial` 表示插件中途加载或缺少起始计时，只逐行展示，排除出耗时和用量聚合；新轮从完整 `turn/start` 开始采集后标记为 `full`。任一续答消息缺少对应 token 字段，该字段整轮保持 null，避免部分累计冒充完整用量。
+
+`DSH_FOLLOW_UP_PROMPTS_LOG_FILE` 与 `DSH_FOLLOW_UP_PROMPTS_METRICS_FILE` 可指定本地日志位置；hybrid 自检使用独立临时目录，避免混入真实运行。默认指标文件属于临时目录，长期留存请指定持久路径。
 
 | 半边 | 文件 | 职责 |
 | --- | --- | --- |

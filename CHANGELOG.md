@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Optional local source diagnostics: set `dsh.follow-up-prompts.showSource=1` in `localStorage` to show Agent/independent-model badges and card accents. Hidden by default for release; provenance remains in timing records.
+
+- Local per-session/turn timing records for Agent submission, submission-to-end, whole turns, committed continuation usage and independent generation/attempts. A `timing-report` script summarizes median/P95 with missing values preserved; hybrid test logs are isolated. Backend availability is explicitly distinguished from actual client visibility.
+
 - Optional `config.suggestionMode: hybrid`; default `model` behaviour is unchanged. With the optional `tools` service, the main Agent can call ordinary `set_follow_up_prompts` after other tools finish and before its final reply. It accepts `{suggestions:[{prompt}]}` with 0, 2 or 3 trimmed, single-line, 1–80-character prompts, deduplicated by normalized case and whitespace.
 - Hybrid persists standard `tool/result` JSON and publishes valid submissions only on `completed`; an empty list suppresses fallback. Missing/invalid submissions, later other tool calls or results, or a new human message use the independent generator. `error` retains the recovery generator, `aborted` stays hidden, and new turns clear suggestions.
 - The main-Agent path avoids private session commit methods; fallback still needs them and runs naturally without the tools service. An ordinary tool may add a main-model continuation, so lower cost is not guaranteed. **Not yet tested with a real provider.**

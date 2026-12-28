@@ -46,6 +46,8 @@
   "scripts": {
     "selftest": "node scripts/selftest.mjs",
     "hybrid-selftest": "node scripts/hybrid-selftest.mjs",
+    "timing-report": "node scripts/timing-report.mjs",
+    "timing-selftest": "node scripts/timing-report-selftest.mjs",
     "page-selftest": "node scripts/page-selftest.mjs",
     "canary": "node scripts/canary.mjs",
     "client-selftest": "node scripts/client-selftest.mjs"

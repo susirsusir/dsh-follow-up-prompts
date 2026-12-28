@@ -9,7 +9,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** 诊断日志路径：宿主日志不可见时用它定位「没有出现建议」的原因。 */
-const DEBUG_FILE = join(tmpdir(), 'dsh-follow-up-prompts.log')
+const DEBUG_FILE = process.env.DSH_FOLLOW_UP_PROMPTS_LOG_FILE || join(tmpdir(), 'dsh-follow-up-prompts.log')
+const METRICS_FILE = process.env.DSH_FOLLOW_UP_PROMPTS_METRICS_FILE || join(tmpdir(), 'dsh-follow-up-prompts.metrics.jsonl')
+
+function metric(record) {
+  try {
+    appendFileSync(METRICS_FILE, `${JSON.stringify({ schemaVersion: 1, recordedAt: new Date().toISOString(), ...record })}\n`)
+  } catch {
+    // Optional local measurement must never fail a task.
+  }
+}
+
+function duration(from, to) {
+  return Number.isFinite(from) && Number.isFinite(to) && to >= from ? to - from : null
+}
+
+function writeTiming(snapshot, source, outcome, extra = {}) {
+  const { endedAt, ...timing } = snapshot.timing
+  metric({ ...timing, source, outcome, items: 0, generationMs: null, postTurnMs: null,
+    attempts: 0, provider: null, model: null, ...extra })
+}
 
 function debug(stage, detail) {
   try {
@@ -93,6 +112,7 @@ function viewOf(state) {
     cached !== undefined &&
     cached.reason === reason &&
     cached.items === items &&
+    cached.source === state.source &&
     cached.turn === state.turn &&
     cached.createdAt === state.createdAt
   ) {
@@ -101,11 +121,12 @@ function viewOf(state) {
   const view = {
     turn: state.turn,
     items,
+    source: state.source === 'agent' ? 'agent' : state.source === 'model' ? 'model' : null,
     createdAt: state.createdAt,
     unavailable: reason === '' ? null : { reason },
   }
   viewCache.delete(state.sessionId)
-  viewCache.set(state.sessionId, { reason, items, turn: state.turn, createdAt: state.createdAt, view })
+  viewCache.set(state.sessionId, { reason, items, source: state.source, turn: state.turn, createdAt: state.createdAt, view })
   if (viewCache.size > VIEW_CACHE_LIMIT) {
     const oldest = viewCache.keys().next().value
     if (oldest !== undefined) viewCache.delete(oldest)
@@ -178,7 +199,8 @@ function foldAgentSuggestions(state, event) {
   if (typeof data?.turn === 'number' && data.turn !== state.turn) return state
   if (event.type === 'tool/call' || event.type === 'tool/ptc-dispatch-start') {
     return { ...state, candidate: null, pending: data?.name === SUGGESTIONS_TOOL
-      ? { id: data.callId ?? data.subCallId, rootCallId: data.rootCallId ?? null } : null }
+      ? { id: data.callId ?? data.subCallId, rootCallId: data.rootCallId ?? null,
+        startedAt: Number.isFinite(event.time) ? event.time : null } : null }
   }
   if (event.type === 'tool/result' || event.type === 'tool/ptc-dispatch') {
     const nested = event.type === 'tool/ptc-dispatch'
@@ -193,7 +215,9 @@ function foldAgentSuggestions(state, event) {
       try {
         const value = JSON.parse(textOf(nested ? data.content : data.message.content))
         if (value.kind === AGENT_RESULT_KIND && value.turn === state.turn) {
-          candidate = { items: agentSuggestions({ suggestions: value.suggestions }), rootCallId: state.pending.rootCallId }
+          candidate = { items: agentSuggestions({ suggestions: value.suggestions }), rootCallId: state.pending.rootCallId,
+            submittedAt: Number.isFinite(event.time) ? event.time : null,
+            toolMs: duration(state.pending.startedAt, event.time) }
         }
       } catch {
         // Failed, redacted, or invalid results leave the independent generator available.
@@ -655,6 +679,8 @@ export function apply(ctx, config) {
         busy: false,
         controller: undefined,
         agentSuggestions: restored?.agentSuggestions ?? initialAgentSuggestions(),
+        timing: { startedAt: null, measurementCoverage: 'partial', continuationRequests: 0,
+          continuationInputTokens: null, continuationOutputTokens: null, missingInputUsage: false, missingOutputUsage: false },
       }
       states.set(session, state)
     }
@@ -756,7 +782,7 @@ export function apply(ctx, config) {
           view: viewOf,
         },
         // rev 让旧 checkpoints 的重放计数与新版本不一致，索性整体作废一次。
-        stateVersion: settings.suggestionMode === 'hybrid' ? 4 : 3,
+        stateVersion: settings.suggestionMode === 'hybrid' ? 5 : 3,
       })
       .then(
         (value) => {
@@ -827,11 +853,38 @@ export function apply(ctx, config) {
 
   const onEvent = (session, event) => {
     if (event === null || typeof event !== 'object') return
+    const restored = !states.has(session) && suggestionProjectionHandle !== undefined
+    const timingState = stateOf(session)
+    const candidateBefore = timingState.agentSuggestions.candidate
     if (settings.suggestionMode === 'hybrid') {
-      const restored = !states.has(session) && suggestionProjectionHandle !== undefined
       const state = stateOf(session)
       // A lazily restored projection already includes the committed event.
       if (!restored) state.agentSuggestions = foldAgentSuggestions(state.agentSuggestions, event)
+    }
+    if (event.type === 'turn/start') {
+      timingState.timing = { startedAt: Number.isFinite(event.time) ? event.time : null,
+        measurementCoverage: Number.isFinite(event.time) ? 'full' : 'partial',
+        continuationRequests: 0, continuationInputTokens: null, continuationOutputTokens: null,
+        missingInputUsage: false, missingOutputUsage: false }
+    }
+    if (event.type === 'tool/result' || event.type === 'tool/ptc-dispatch') {
+      const candidate = timingState.agentSuggestions.candidate
+      if (candidate !== null && candidate !== candidateBefore) {
+        timingState.timing.continuationRequests = 0
+        timingState.timing.continuationInputTokens = null
+        timingState.timing.continuationOutputTokens = null
+        timingState.timing.missingInputUsage = false
+        timingState.timing.missingOutputUsage = false
+      }
+    }
+    if (event.type === 'assistant/message' && timingState.agentSuggestions.candidate !== null) {
+      timingState.timing.continuationRequests += 1
+      for (const [key, field] of [['continuationInputTokens', 'inputTokens'], ['continuationOutputTokens', 'outputTokens']]) {
+        const value = event.data?.usage?.[field]
+        const missing = field === 'inputTokens' ? 'missingInputUsage' : 'missingOutputUsage'
+        if (!Number.isFinite(value)) { timingState.timing[missing] = true; timingState.timing[key] = null }
+        else if (!timingState.timing[missing]) timingState.timing[key] = (timingState.timing[key] ?? 0) + value
+      }
     }
     if (!probed.has(session)) {
       probed.add(session)
@@ -958,21 +1011,35 @@ export function apply(ctx, config) {
       user: state.user,
       assistant: state.assistant,
       activity: activityText(state),
+      timing: {
+        sessionId: session.id, turn, mode: settings.suggestionMode,
+        measurementCoverage: state.timing.measurementCoverage,
+        turnMs: duration(state.timing.startedAt, event.time),
+        endedAt: Number.isFinite(event.time) ? event.time : Date.now(),
+        toolMs: state.agentSuggestions.candidate?.toolMs ?? null,
+        submitToEndMs: duration(state.agentSuggestions.candidate?.submittedAt, event.time),
+        continuationRequests: state.timing.continuationRequests,
+        continuationInputTokens: state.timing.continuationInputTokens,
+        continuationOutputTokens: state.timing.continuationOutputTokens,
+      },
     }
     // 打断的轮次也记：用户刚被中断的那个话题，照样是下一句草稿的指代对象。
     rememberDigest(session, state)
     // 用户主动打断（aborted）不给建议：那是「我刚才想换话题」，不是「下一步做什么」。
     if (reasonKind !== 'completed' && reasonKind !== 'error') {
+      if (session.header?.origin !== 'subagent') writeTiming(snapshot, 'none', 'skipped')
       debug('skip/reason', { turn, reason: reasonKind })
       return
     }
     // 失败轮至少要有用户请求可谈；没有的多半是一次空重试，建议只会是空话。
     if (snapshot.kind === 'error' && snapshot.user.trim() === '') {
+      if (session.header?.origin !== 'subagent') writeTiming(snapshot, 'none', 'skipped')
       debug('skip/error-without-request', { turn })
       return
     }
     // 正常完成但没有任何助手输出，说明这一轮什么也没做，建议只会是空话。
     if (snapshot.kind === 'completed' && snapshot.assistant.trim() === '') {
+      if (session.header?.origin !== 'subagent') writeTiming(snapshot, 'none', 'skipped')
       debug('skip/empty-assistant', { turn })
       return
     }
@@ -982,7 +1049,12 @@ export function apply(ctx, config) {
     }
     if (settings.suggestionMode === 'hybrid' && reasonKind === 'completed' &&
         state.agentSuggestions.turn === turn && state.agentSuggestions.candidate !== null) {
-      debug('suggest/agent', { turn, items: state.agentSuggestions.candidate.items.length })
+      const items = state.agentSuggestions.candidate.items.length
+      debug('suggest/agent', { sessionId: session.id, turn, items,
+        toolMs: snapshot.timing.toolMs, submitToEndMs: snapshot.timing.submitToEndMs })
+      writeTiming(snapshot, 'agent', items === 0 ? 'suppressed' : 'ready', { items,
+        provider: readRoute(session)?.provider ?? null, model: readRoute(session)?.model ?? null,
+        postTurnMs: 0 })
       return
     }
     // append 在发布边界内会被拒绝，所以先让出一拍再做外部调用。
@@ -998,21 +1070,26 @@ export function apply(ctx, config) {
     // 写入面不可用时建议写不进日志、也折叠不出视图，直接跳过，别白烧一次模型调用。
     const missing = missingWriteMethods(session)
     if (missing.length !== 0) {
+      writeTiming(snapshot, 'none', 'failed')
       debug('skip/no-write-surface', { turn: snapshot.turn, missing })
       return
     }
     if (forcedUnavailable()) {
+      writeTiming(snapshot, 'none', 'skipped')
       debug('skip/forced-unavailable', { turn: snapshot.turn })
       return
     }
     // 请求头事件只在配置变化时写入，长时间未变更时会缺省，因此优先读会话缓存的 header。
     const route = readRoute(session) ?? state.route
     if (route === undefined) {
+      writeTiming(snapshot, 'none', 'failed')
       debug('skip/no-route', { turn: snapshot.turn })
       return
     }
     // busy 必须在任何 await 之前置位：否则连发两轮时两个建议请求会同时在路上。
     state.busy = true
+    const generationStartedAt = Date.now()
+    let attempts = 0
     // 选型只读宿主内存里的模型目录，不联网；失败会退回本轮模型，不会中断建议。
     const target = await chooseModel(ctx, route, settings, snapshot.turn).catch(() => ({
       provider: route.provider,
@@ -1022,6 +1099,7 @@ export function apply(ctx, config) {
     // 选型期间可能已经开始下一轮：旧一轮的建议已经过期，别再写回去。
     if (state.turn !== 0 && state.turn !== snapshot.turn) {
       state.busy = false
+      writeTiming(snapshot, 'model', 'stale', { generationMs: Date.now() - generationStartedAt, attempts })
       debug('skip/stale-turn', { turn: snapshot.turn, current: state.turn })
       return
     }
@@ -1067,6 +1145,7 @@ export function apply(ctx, config) {
      * 拒绝派发；推理档在这里按目标模型自己的能力重挑，不沿用本轮强度。
      */
     const requestOnce = async (used) => {
+      attempts += 1
       const prepared = await ctx.llm.prepareCall(
         {
           provider: used.provider,
@@ -1108,6 +1187,11 @@ export function apply(ctx, config) {
 
     let result
     let used = target
+    const finishTiming = (outcome, extra = {}) => writeTiming(snapshot, 'model', outcome, {
+      generationMs: Date.now() - generationStartedAt, attempts,
+      postTurnMs: duration(snapshot.timing.endedAt, Date.now()), provider: used.provider, model: used.model, ...extra,
+    })
+    const interruptedOutcome = () => state.turn !== snapshot.turn || (controller.signal.aborted && !timedOut) ? 'stale' : 'failed'
     try {
       try {
         result = await requestOnce(target)
@@ -1115,7 +1199,7 @@ export function apply(ctx, config) {
         if (timedOut) logTimeout('request', target)
         debug('suggest/failed', { turn: snapshot.turn, model: target.model, source: target.source, error: describe(error) })
         // 本轮模型也会失败：没有更安全的退路，直接放弃这一轮。
-        if (target.source === 'session' || timedOut) return
+        if (interruptedOutcome() === 'stale' || target.source === 'session' || timedOut) { finishTiming(interruptedOutcome()); return }
         // 选型不能保证模型一定可用（目录已下线该模型、provider 临时拒绝）。
         // 清掉缓存让下一轮重新探测，这一轮退回本轮模型再试一次。
         modelCache.delete(target.provider)
@@ -1132,6 +1216,7 @@ export function apply(ctx, config) {
         } catch (retryError) {
           if (timedOut) logTimeout('request', used)
           debug('suggest/failed', { turn: snapshot.turn, model: used.model, source: used.source, retry: true, error: describe(retryError) })
+          finishTiming(interruptedOutcome())
           return
         }
       }
@@ -1144,6 +1229,7 @@ export function apply(ctx, config) {
     const items = parseSuggestions(result.text)
     const elapsedMs = Date.now() - startedAt
     debug('suggest/parsed', {
+      sessionId: session.id,
       turn: snapshot.turn,
       model: used.model,
       source: used.source,
@@ -1168,16 +1254,19 @@ export function apply(ctx, config) {
           ms: elapsedMs,
         })
       }
+      finishTiming('failed')
       return
     }
-    if (controller.signal.aborted || state.turn !== snapshot.turn) return
+    if (controller.signal.aborted || state.turn !== snapshot.turn) { finishTiming('stale'); return }
     try {
       appendReadyRecord(session, { turn: snapshot.turn, items, createdAt: Date.now() })
       debug('suggest/appended', { turn: snapshot.turn, model: used.model, items: items.length })
+      finishTiming('ready', { items: items.length })
     } catch (error) {
       debug('suggest/append-failed', { turn: snapshot.turn, error: describe(error) })
       // 会话已销毁或数据不可序列化时静默放弃；同样的原因只告警一次。
       report(session, `append:${describe(error)}`, `第 ${snapshot.turn} 轮建议写入失败：${describe(error)}`)
+      finishTiming('failed')
     }
   }
   /** 部署默认模型：刚打开、还没发过话的会话只有这一个来源。 */

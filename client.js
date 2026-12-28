@@ -37,6 +37,15 @@ window.__ModuleLoader__.load({
     const OPTIMIZE_ROUTE = '/api/followUpPrompts.optimize'
     /** 优化幅度的选择存在这里：刷新页面后仍然记得上次选的档。 */
     const OPTIMIZE_MODE_KEY = 'dsh.follow-up-prompts.optimizeMode'
+    /** 来源颜色与徽章只用于本地诊断；正式发布默认保持常规建议条。 */
+    const SHOW_SOURCE_KEY = 'dsh.follow-up-prompts.showSource'
+    function readShowSource() {
+      try {
+        return window.localStorage.getItem(SHOW_SOURCE_KEY) === '1'
+      } catch {
+        return false
+      }
+    }
     /** 一次优化最多等多久：比 Host 的 30 秒略长，让 Host 的超时先发生，这里只兜断网。 */
     const OPTIMIZE_TIMEOUT = 40000
     /** 「已优化 · 还原」在原位留多久：够看清并点还原，又不会一直占着一行。 */
@@ -47,6 +56,10 @@ window.__ModuleLoader__.load({
     /** 组件内文案兜底（locale 未注册时也能显示英文）。 */
     const FALLBACK = {
       'suggestions.label': 'Follow-up prompts',
+      'source.agent': 'Agent',
+      'source.model': 'Independent model',
+      'source.agentHint': 'Submitted by the main Agent with full task context',
+      'source.modelHint': 'Generated separately by the suggestion model',
       'suggestion.send': 'Send',
       'suggestion.sendHint': 'Send this instruction',
       'suggestion.dismiss': 'Hide these suggestions',
@@ -83,6 +96,10 @@ window.__ModuleLoader__.load({
     /** 两类词典；扁平点分 key，与 locale 服务约定一致。 */
     const en = {
       'suggestions.label': 'Follow-up prompts',
+      'source.agent': 'Agent',
+      'source.model': 'Independent model',
+      'source.agentHint': 'Submitted by the main Agent with full task context',
+      'source.modelHint': 'Generated separately by the suggestion model',
       'suggestion.send': 'Send',
       'suggestion.sendHint': 'Send this instruction',
       'suggestion.dismiss': 'Hide these suggestions',
@@ -117,6 +134,10 @@ window.__ModuleLoader__.load({
     }
     const zh = {
       'suggestions.label': '后续指令建议',
+      'source.agent': '主 Agent',
+      'source.model': '独立生成',
+      'source.agentHint': '由主 Agent 结合本轮任务上下文提交',
+      'source.modelHint': '由独立的建议模型在回合结束后生成',
       'suggestion.send': '发送',
       'suggestion.sendHint': '直接发送这条指令',
       'suggestion.dismiss': '收起这些建议',
@@ -155,6 +176,8 @@ window.__ModuleLoader__.load({
       '.nsx-dock{box-sizing:border-box;width:calc(100% - var(--dsh-composer-side-clearance,0px) * 2 - var(--dsh-composer-dock-inset,0px) * 4);margin:0 auto;}',
       '.nsx-bar{display:flex;align-items:center;max-width:calc(var(--dsh-composer-card-max-width,100%) - var(--dsh-composer-dock-inset,0px) * 4);margin:0 auto;}',
       '.nsx-row{position:relative;flex:1 1 auto;min-width:0;}',
+      '.nsx-row[data-source="agent"] .nsx-card{border-color:var(--dsw-alias-brand-primary);}',
+      '.nsx-row[data-source="model"] .nsx-label{color:var(--dsw-alias-label-secondary);}',
       // 建议横向排列；放不下时在这里横向滚动，滚动条隐藏，靠两端箭头提示还有内容。
       '.nsx-viewport{display:flex;align-items:stretch;gap:6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;}',
       '.nsx-viewport::-webkit-scrollbar{display:none;}',
@@ -164,6 +187,9 @@ window.__ModuleLoader__.load({
       // 已追加到草稿的卡片：整张卡片描边 + 底色，再点一次就移除。
       '.nsx-card[data-picked="true"]{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary));background:var(--dsw-alias-interactive-bg-hover);}',
       '.nsx-card[data-picked="true"] .nsx-label{color:var(--dsw-alias-label-primary);}',
+      '.nsx-source{flex:0 0 auto;display:inline-flex;align-items:center;height:20px;margin-right:6px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:18px;white-space:nowrap;cursor:default;}',
+      '.nsx-source[data-source="agent"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);}',
+      '.nsx-source[data-source="model"]{border-style:dashed;}',
       '.nsx-label:focus-visible,.nsx-send:focus-visible,.nsx-nav:focus-visible,.nsx-dismiss:focus-visible,.nsx-opt-btn:focus-visible,.nsx-opt-mode-btn:focus-visible,.nsx-opt-undo:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-label-primary));outline-offset:-2px;}',
       '.nsx-divider{flex:0 0 auto;align-self:stretch;width:1px;background:var(--dsw-alias-border-l2);}',
       '.nsx-send{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:26px;align-self:stretch;height:auto;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color 120ms ease,color 120ms ease;}',
@@ -561,6 +587,7 @@ window.__ModuleLoader__.load({
 
       const items = projection && Array.isArray(projection.items) ? projection.items : []
       const turn = projection && typeof projection.turn === 'number' ? projection.turn : 0
+      const source = projection?.source === 'agent' || projection?.source === 'model' ? projection.source : null
       // Host 在写入面失效时把这一项填上：此时没有任何事件可写，只能靠视图带过来。
       const unavailable =
         projection && projection.unavailable !== null && typeof projection.unavailable === 'object'
@@ -620,6 +647,7 @@ window.__ModuleLoader__.load({
 
       /** 优化幅度：`'clear'` 在句子层面补全，`'structure'` 允许拆成要点。 */
       const [mode, setMode] = useState(readOptimizeMode)
+      const [showSource] = useState(readShowSource)
       /** 优化状态行：null | `{ state:'running' }` | `{ state:'done' }` | `{ state:'notice', text }`。 */
       const [optimize, setOptimize] = useState(null)
       /** 优化前的原稿：只有还能「还原」时才非空。 */
@@ -1515,6 +1543,14 @@ window.__ModuleLoader__.load({
         (typeof phase !== 'string' || phase === 'plain')
       /** 建议卡只在轮次结束、也没有在等用户回答时出现；优化不受这条限制。 */
       const showCards = cards.length > 0 && !running && !asking
+      const sourceNode = showCards && showSource && source !== null
+        ? h('span', {
+            className: 'nsx-source',
+            'data-source': source,
+            title: translate(source === 'agent' ? 'source.agentHint' : 'source.modelHint'),
+            'aria-label': translate(source === 'agent' ? 'source.agentHint' : 'source.modelHint'),
+          }, translate(source === 'agent' ? 'source.agent' : 'source.model'))
+        : null
       if (!showCards && !canOptimize) return null
 
       /** 幅度两档之一：选中的那档用底色 + 主文字色标出来。 */
@@ -1625,10 +1661,11 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'nsx-bar' },
           optimizeNode,
+          sourceNode,
           showCards
             ? h(
                 'div',
-                { className: 'nsx-row', role: 'group', 'aria-label': translate('suggestions.label') },
+                { className: 'nsx-row', 'data-source': showSource ? source ?? undefined : undefined, role: 'group', 'aria-label': translate('suggestions.label') },
                 edges.left
                   ? h(
                       'button',

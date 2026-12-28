@@ -84,9 +84,27 @@ In `hybrid`, optional injection of the host `tools` service registers `set_follo
 - Accepts **0, 2 or 3** suggestions, each with only a `prompt`: trimmed, single-line, 1–80 characters. Duplicate matching normalizes case and whitespace. `{ "suggestions": [] }` explicitly suppresses fallback.
 - This is an ordinary tool, **not a turn-ending tool**. Its standard `tool/result` JSON is persisted by DSH; `followUpPrompts` publishes a valid submission only when the turn is `completed`.
 - Missing submissions, invalid results, any other `tool/call` or `tool/result` after submission, or a new human message invalidate the submission and use the independent generator. `error` uses the original recovery generator; `aborted` shows no suggestions. A new turn clears the previous row.
+- For local diagnostics only, set `dsh.follow-up-prompts.showSource=1` in browser `localStorage` to show source badges and card colors. It is hidden by default in release UI; source remains available in local timing records, and old sessions show no diagnostic badge without metadata.
 - If the tools service is absent, hybrid naturally falls back. The main-Agent path does not depend on private session commit methods; fallback still does. An ordinary tool can require one more main-model continuation, so hybrid **does not guarantee lower cost**. This path has **not been tested with a real provider**.
 
 The independent generator below applies to default `model` mode and hybrid fallback.
+
+### Hybrid timing measurements
+
+Each backend outcome appends a local row to `dsh-follow-up-prompts.metrics.jsonl` in the OS temporary directory, with session/turn identity, source, outcome, counts, durations and available usage, but no prompt text.
+
+```bash
+npm run timing-report
+npm run timing-report -- --session <sessionId> --days 7
+npm run timing-report -- --json
+npm run timing-selftest
+```
+
+`toolMs` measures logged call-to-result; `submitToEndMs` measures the last valid submission-to-turn-end interval; `turnMs` includes the whole task. `postTurnMs` is backend availability delay (0 for Agent publication at turn end), not browser visibility. `generationMs` includes independent model selection, requests and parsing, with `attempts` counting requests; the Agent path reports null/0. `continuationRequests` counts committed assistant messages after a valid submission, with available token usage; failed uncommitted requests are excluded, and these values are not a causal estimate of added cost.
+
+The report deduplicates by session/turn and separates sources/outcomes and median/P95 durations. Missing observations stay null. Model authorship and actual client visibility are not separately measured. Compare matched tasks across modes instead of attributing whole-turn differences to suggestions. Set `DSH_FOLLOW_UP_PROMPTS_LOG_FILE` / `DSH_FOLLOW_UP_PROMPTS_METRICS_FILE` for custom local paths; hybrid tests use isolated temporary files. Choose a persistent metrics path for long-term retention.
+
+`measurementCoverage: partial` marks mid-turn loading or a missing start timestamp and excludes the row from duration/usage aggregates; complete new turns use `full`. If any committed continuation lacks a token field, that field remains null for the turn rather than reporting a partial sum.
 
 | Half | File | Responsibility |
 | --- | --- | --- |

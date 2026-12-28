@@ -648,4 +648,30 @@ log('K 优化失败')
   mount(makeHost({ doc: { text: '', references: [] } }), projection)
 }
 
+log('L 建议来源标识')
+{
+  const host = makeHost({ doc: { text: '', references: [] } })
+  storage.set('dsh.follow-up-prompts.showSource', '1')
+  mount(host, { ...projection, source: 'agent' })
+  const badge = findByClass(tree, 'nsx-source')
+  assert.equal(badge.props['data-source'], 'agent')
+  assert.deepEqual(badge.props.children, ['Agent'])
+  assert.equal(badge.props['aria-label'], 'Submitted by the main Agent with full task context')
+  assert.equal(findByClass(tree, 'nsx-row').props['data-source'], 'agent')
+
+  mount(host, { ...projection, source: 'model' })
+  const model = findByClass(tree, 'nsx-source')
+  assert.equal(model.props['data-source'], 'model')
+  assert.deepEqual(model.props.children, ['Independent model'])
+  assert.equal(findByClass(tree, 'nsx-row').props['data-source'], 'model')
+
+  mount(host, projection)
+  assert.equal(findByClass(tree, 'nsx-source'), null, '旧会话没有来源时不显示标识')
+  storage.delete('dsh.follow-up-prompts.showSource')
+  mount(host, { ...projection, source: 'agent' })
+  assert.equal(findByClass(tree, 'nsx-source'), null, '正式默认隐藏诊断标识')
+  assert.equal(findByClass(tree, 'nsx-row').props['data-source'], undefined)
+  console.log('ok: Agent/独立模型标识、悬停说明与旧数据兼容')
+}
+
 console.log('\nALL PASSED')
