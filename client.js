@@ -1543,7 +1543,8 @@ window.__ModuleLoader__.load({
         (typeof phase !== 'string' || phase === 'plain')
       /** 建议卡只在轮次结束、也没有在等用户回答时出现；优化不受这条限制。 */
       const showCards = cards.length > 0 && !running && !asking
-      const sourceNode = showCards && showSource && source !== null
+      const diagnostics = showSource || projection?.showSource === true
+      const sourceNode = showCards && diagnostics && source !== null
         ? h('span', {
             className: 'nsx-source',
             'data-source': source,
@@ -1665,7 +1666,7 @@ window.__ModuleLoader__.load({
           showCards
             ? h(
                 'div',
-                { className: 'nsx-row', 'data-source': showSource ? source ?? undefined : undefined, role: 'group', 'aria-label': translate('suggestions.label') },
+                { className: 'nsx-row', 'data-source': diagnostics ? source ?? undefined : undefined, role: 'group', 'aria-label': translate('suggestions.label') },
                 edges.left
                   ? h(
                       'button',

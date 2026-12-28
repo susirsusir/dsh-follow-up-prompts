@@ -9,6 +9,7 @@
 ### Added
 
 - 可选的本地来源诊断：`localStorage` 设置 `dsh.follow-up-prompts.showSource=1` 后显示主 Agent / 独立生成徽章及对应卡片颜色；正式默认隐藏，来源保留在计时记录中。
+- 本地 profile 也可配置 `showSource: true`，与浏览器开关任一开启即可；发布默认仍为 `false`。
 
 - 持续计时：按会话与轮次记录主 Agent 工具耗时、提交到回合结束、整轮耗时、提交后的已提交续答用量，以及独立生成耗时/请求次数。新增本地 `timing-report` 汇总中位数/P95，缺失值保持 null；hybrid 测试日志独立隔离。后端可用时刻与客户端真实可见时间分开说明。
 

@@ -85,6 +85,7 @@ In `hybrid`, optional injection of the host `tools` service registers `set_follo
 - This is an ordinary tool, **not a turn-ending tool**. Its standard `tool/result` JSON is persisted by DSH; `followUpPrompts` publishes a valid submission only when the turn is `completed`.
 - Missing submissions, invalid results, any other `tool/call` or `tool/result` after submission, or a new human message invalidate the submission and use the independent generator. `error` uses the original recovery generator; `aborted` shows no suggestions. A new turn clears the previous row.
 - For local diagnostics only, set `dsh.follow-up-prompts.showSource=1` in browser `localStorage` to show source badges and card colors. It is hidden by default in release UI; source remains available in local timing records, and old sessions show no diagnostic badge without metadata.
+- Alternatively set `showSource: true` in a local development profile's plugin config. The package default is `false`, so release builds need no source edit or repeated browser-storage setup.
 - If the tools service is absent, hybrid naturally falls back. The main-Agent path does not depend on private session commit methods; fallback still does. An ordinary tool can require one more main-model continuation, so hybrid **does not guarantee lower cost**. This path has **not been tested with a real provider**.
 
 The independent generator below applies to default `model` mode and hybrid fallback.

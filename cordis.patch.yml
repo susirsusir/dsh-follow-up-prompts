@@ -17,5 +17,6 @@
       #   <model>              固定模型，provider 沿用本轮
       # config:
       #   suggestionMode: model  # 改为 hybrid 可启用主 Agent 提交
+      #   showSource: false      # 本地诊断可设 true；发布默认关闭
       #   suggestionModel: auto
       #   optimizeModel: auto   # 「优化提示词」的选型，取值同上

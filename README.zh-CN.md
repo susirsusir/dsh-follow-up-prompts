@@ -84,6 +84,7 @@ patch 条目的 `config.suggestionMode` 可设为 `model`（默认，行为不�
 - PTC 模式读取 `tool/ptc-dispatch` 嵌套结果；外层程序成功收尾保留候选，后续嵌套工具操作或外层失败使候选失效。
 - 未提交、结果无效、提交后出现其他 `tool/call` 或 `tool/result`、或真人新消息，都会使提交失效并改走独立生成器。`error` 走原恢复建议生成器，`aborted` 不显示；新轮清空旧建议。
 - 本地诊断可在浏览器 `localStorage` 设置 `dsh.follow-up-prompts.showSource=1`，显示来源徽章与卡片颜色；正式默认隐藏。来源始终保留在本地计时记录中，旧会话没有来源时不显示诊断标识。
+- 也可在本地开发 profile 的插件 config 中设置 `showSource: true`；发布包默认 `false`，无需修改源码或在每次清理浏览器存储后重新设置。
 - `tools` 服务不存在时 hybrid 自然兜底。主 Agent 路径不依赖 private session commit，fallback 仍依赖。普通工具可能引入一次主模型续答，**不能承诺省钱**；此路径**尚未在真实 provider 实测**。
 
 下面的独立生成器说明适用于默认 `model` 模式及 hybrid 兜底。

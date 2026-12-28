@@ -101,7 +101,7 @@ const NO_ITEMS = Object.freeze([])
 const VIEW_CACHE_LIMIT = 32
 const viewCache = new Map()
 
-function viewOf(state) {
+function viewOf(state, showSource = false) {
   const status = state.sessionId === '' ? undefined : availability.get(state.sessionId)
   const reason = state.source !== 'agent' && status !== undefined && status.available === false ? status.reason : ''
   // 写入面不可用时，上一轮的建议已经过期，直接不展示，换成提示行。
@@ -122,6 +122,7 @@ function viewOf(state) {
     turn: state.turn,
     items,
     source: state.source === 'agent' ? 'agent' : state.source === 'model' ? 'model' : null,
+    showSource,
     createdAt: state.createdAt,
     unavailable: reason === '' ? null : { reason },
   }
@@ -599,6 +600,7 @@ export function apply(ctx, config) {
    */
   const settings = Object.freeze({
     suggestionMode: config?.suggestionMode === 'hybrid' ? 'hybrid' : 'model',
+    showSource: config?.showSource === true,
     suggestionModel: typeof config?.suggestionModel === 'string' ? config.suggestionModel.trim() : '',
     optimizeModel: typeof config?.optimizeModel === 'string' ? config.optimizeModel.trim() : '',
   })
@@ -779,7 +781,7 @@ export function apply(ctx, config) {
         },
         wire: {
           viewSchema: { parse: (value) => value },
-          view: viewOf,
+          view: (state) => viewOf(state, settings.showSource),
         },
         // rev 让旧 checkpoints 的重放计数与新版本不一致，索性整体作废一次。
         stateVersion: settings.suggestionMode === 'hybrid' ? 5 : 3,

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - Optional local source diagnostics: set `dsh.follow-up-prompts.showSource=1` in `localStorage` to show Agent/independent-model badges and card accents. Hidden by default for release; provenance remains in timing records.
+- A local profile can instead set `showSource: true`; either switch enables the badge, while the release default remains `false`.
 
 - Local per-session/turn timing records for Agent submission, submission-to-end, whole turns, committed continuation usage and independent generation/attempts. A `timing-report` script summarizes median/P95 with missing values preserved; hybrid test logs are isolated. Backend availability is explicitly distinguished from actual client visibility.
 
