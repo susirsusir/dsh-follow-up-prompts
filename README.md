@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 A [DeepSeek Harness](https://github.com/deepseek-ai) plugin that suggests what to do next, right above the composer.
 
-After every turn ends (completed, or failed upstream) the plugin asks a model on the session's own provider for up to five follow-up instructions and shows them as chips above the input box. Some chips combine two or three of the others into one instruction, for when the next steps can be done together:
+By default, after every turn ends (completed, or failed upstream) the plugin asks a model on the session's own provider for up to five follow-up instructions and shows them as chips above the input box. Optional `hybrid` mode first accepts suggestions from the main Agent. Some independently generated chips combine two or three of the others into one instruction, for when the next steps can be done together:
 
 ```
         ┌──────────────────────────────────┬───┐ ┌──────────────────────────────┬───┐ ╭───╮ ╭───╮
@@ -12,7 +12,7 @@ After every turn ends (completed, or failed upstream) the plugin asks a model on
         └──────────────────────────────────┴───┘ └──────────────────────────────┴───┘ ╰───╯ ╰───╯
 ```
 
-Each suggestion is a single piece of text: what you read on the chip is exactly what gets sent. Prompts follow the language of the request: at most 16 Chinese characters or 40 English characters for a single suggestion (30 / 40 for a combined one); anything longer is cut at 40 characters with an ellipsis on the chip, and the full text is shown in the hover card. Chip width follows the text, so chips are not equally wide.
+Each suggestion is a single piece of text: what you read on the chip is exactly what gets sent. Independently generated prompts follow the language of the request: at most 16 Chinese characters or 40 English characters for a single suggestion (30 / 40 for a combined one). Hybrid submissions accept 1–80 characters per prompt. Anything longer than 40 characters is cut at 40 characters with an ellipsis on the chip, and the full text is shown in the hover card. Chip width follows the text, so chips are not equally wide.
 
 ![Three follow-up suggestions sitting above the composer, each with its own send arrow](assets/screenshot-1.png)
 
@@ -63,6 +63,31 @@ Every release and what changed in it: [CHANGELOG.md](CHANGELOG.md) (Chinese: [CH
 
 ## How it works
 
+### Suggestion mode
+
+Set `config.suggestionMode` to `model` (default, unchanged) or `hybrid` in the patch entry:
+
+```yaml
+- id: follow-up-prompts
+  config:
+    suggestionMode: hybrid
+    suggestionModel: auto # independent generator / fallback
+    optimizeModel: auto
+```
+
+In `hybrid`, optional injection of the host `tools` service registers `set_follow_up_prompts`. The main Agent should call it **after all other tools have finished and before its final reply**, for example:
+
+```json
+{ "suggestions": [{ "prompt": "Add parser tests" }, { "prompt": "Review the changes" }] }
+```
+
+- Accepts **0, 2 or 3** suggestions, each with only a `prompt`: trimmed, single-line, 1–80 characters. Duplicate matching normalizes case and whitespace. `{ "suggestions": [] }` explicitly suppresses fallback.
+- This is an ordinary tool, **not a turn-ending tool**. Its standard `tool/result` JSON is persisted by DSH; `followUpPrompts` publishes a valid submission only when the turn is `completed`.
+- Missing submissions, invalid results, any other `tool/call` or `tool/result` after submission, or a new human message invalidate the submission and use the independent generator. `error` uses the original recovery generator; `aborted` shows no suggestions. A new turn clears the previous row.
+- If the tools service is absent, hybrid naturally falls back. The main-Agent path does not depend on private session commit methods; fallback still does. An ordinary tool can require one more main-model continuation, so hybrid **does not guarantee lower cost**. This path has **not been tested with a real provider**.
+
+The independent generator below applies to default `model` mode and hybrid fallback.
+
 | Half | File | Responsibility |
 | --- | --- | --- |
 | Host | `index.js` | Keeps the turn's user/assistant text and tool activity per session, calls the model once after `turn/end` (`reason.kind` `completed` or `error`), appends `plugin:dsh-follow-up-prompts/ready` (marked `ignorable`) to the session log. |
@@ -94,7 +119,7 @@ Details:
 
 ## Compatibility and self-checks
 
-Writing to the session log relies on two internal DSH methods (`session.publicationEntry()` and `session.commit()`) that have no public contract and may change across releases. The plugin handles that by:
+The independent generator (including hybrid fallback) writes to the session log using two internal DSH methods (`session.publicationEntry()` and `session.commit()`) that have no public contract and may change across releases. Hybrid main-Agent submissions instead use standard tool results and do not depend on these methods. For the independent path, the plugin handles that by:
 
 - **Not spinning when writes are unavailable**: once the write surface is missing it skips the model call and logs one `[dsh-follow-up-prompts]` warning to the host log, instead of silently producing no suggestions every turn.
 - **Never leaving a half-written event**: a failed write is only a diagnostic line; events always carry `ignorable`, so a reader that does not recognize the type skips it rather than refusing the whole session log.
@@ -106,6 +131,7 @@ Run the checks from the source checkout after upgrading DSH (both scripts ship w
 ```
 npm run canary     # read-only scan: are events still ignorable, is any legacy type present
 npm run selftest   # fake host: write surface present/missing/throwing, model selection, timeout
+npm run hybrid-selftest # tool validation, agent priority/empty/fallback, Native and PTC replay
 npm run client-selftest  # mini React: draft and attachments come back after clicking ↑, references move with an optimized draft
 ```
 

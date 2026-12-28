@@ -84,7 +84,7 @@ const viewCache = new Map()
 
 function viewOf(state) {
   const status = state.sessionId === '' ? undefined : availability.get(state.sessionId)
-  const reason = status !== undefined && status.available === false ? status.reason : ''
+  const reason = state.source !== 'agent' && status !== undefined && status.available === false ? status.reason : ''
   // 写入面不可用时，上一轮的建议已经过期，直接不展示，换成提示行。
   const items = reason === '' ? state.items : NO_ITEMS
   const cached = viewCache.get(state.sessionId)
@@ -138,6 +138,75 @@ const NO_TEXTS = Object.freeze([])
 const EVENT_TYPE = 'plugin:dsh-follow-up-prompts/ready'
 /** 1.0.0 及更早版本写下的旧类型；读取端继续折叠，历史建议不会丢。 */
 const LEGACY_EVENT_TYPE = 'follow-up-prompts/ready'
+const SUGGESTIONS_TOOL = 'set_follow_up_prompts'
+const AGENT_RESULT_KIND = 'dsh-follow-up-prompts/agent-v1'
+
+/** Validate rather than truncate the instruction the user will actually send. */
+function agentSuggestions(args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args) ||
+      Object.keys(args).some((key) => key !== 'suggestions') || !Array.isArray(args.suggestions) ||
+      ![0, 2, 3].includes(args.suggestions.length)) {
+    throw new Error('suggestions must contain 2 or 3 instructions, or [] for no next steps')
+  }
+  const seen = new Set()
+  return args.suggestions.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        Object.keys(item).some((key) => key !== 'prompt') || typeof item.prompt !== 'string') {
+      throw new Error('Each suggestion must contain only a prompt string')
+    }
+    const prompt = item.prompt.trim()
+    const key = prompt.replace(/\s+/g, ' ').toLocaleLowerCase()
+    if (prompt === '' || Array.from(prompt).length > 80 || /[\r\n]/.test(prompt) || seen.has(key)) {
+      throw new Error('Prompts must be distinct, single-line instructions of 1–80 characters')
+    }
+    seen.add(key)
+    return { prompt }
+  })
+}
+
+function initialAgentSuggestions() {
+  return { turn: 0, active: false, pending: null, candidate: null }
+}
+
+/** The same pure fold drives live selection and durable projection replay. */
+function foldAgentSuggestions(state, event) {
+  const data = event.data
+  if (event.type === 'turn/start') {
+    return { ...initialAgentSuggestions(), turn: Number(data?.turn) || 0, active: true }
+  }
+  if (!state.active) return state
+  if (typeof data?.turn === 'number' && data.turn !== state.turn) return state
+  if (event.type === 'tool/call' || event.type === 'tool/ptc-dispatch-start') {
+    return { ...state, candidate: null, pending: data?.name === SUGGESTIONS_TOOL
+      ? { id: data.callId ?? data.subCallId, rootCallId: data.rootCallId ?? null } : null }
+  }
+  if (event.type === 'tool/result' || event.type === 'tool/ptc-dispatch') {
+    const nested = event.type === 'tool/ptc-dispatch'
+    const id = nested ? data?.subCallId : data?.message?.toolCallId ?? data?.message?.source?.callId
+    // PTC's enclosing program settles after its nested submission. Its successful
+    // result is transport bookkeeping, not additional business work.
+    if (!nested && id && id === state.candidate?.rootCallId &&
+        data?.message?.isError !== true && data?.error === undefined) return state
+    if (!id || id !== state.pending?.id) return { ...state, candidate: null, pending: null }
+    let candidate = null
+    if ((nested ? data.isError : data.message.isError) !== true && data.error === undefined) {
+      try {
+        const value = JSON.parse(textOf(nested ? data.content : data.message.content))
+        if (value.kind === AGENT_RESULT_KIND && value.turn === state.turn) {
+          candidate = { items: agentSuggestions({ suggestions: value.suggestions }), rootCallId: state.pending.rootCallId }
+        }
+      } catch {
+        // Failed, redacted, or invalid results leave the independent generator available.
+      }
+    }
+    return { ...state, pending: null, candidate }
+  }
+  if (event.type === 'user/message' && data?.source?.kind === 'user') {
+    return { ...state, pending: null, candidate: null }
+  }
+  if (event.type === 'turn/end') return { ...state, active: false }
+  return state
+}
 /**
  * 单次模型请求的超时时间。
  *
@@ -498,12 +567,14 @@ export function apply(ctx, config) {
   /**
    * 本插件的配置（来自 cordis patch 条目里的 `config` 字段）。
    *
-   * 两个键：`suggestionModel` 决定建议用哪个模型，`optimizeModel` 决定「优化
+   * `suggestionMode` selects model (default) or hybrid. The model selectors:
+   * `suggestionModel` 决定建议用哪个模型，`optimizeModel` 决定「优化
    * 提示词」用哪个；取值都是 `auto`（缺省，自动挑轻模型）/ `session`（沿用
    * 该会话的模型）/ `provider/model` 或 `model`（固定）。写错不影响启动，
    * 顶多是固定到一个不存在的模型，由各自的降级兜底。
    */
   const settings = Object.freeze({
+    suggestionMode: config?.suggestionMode === 'hybrid' ? 'hybrid' : 'model',
     suggestionModel: typeof config?.suggestionModel === 'string' ? config.suggestionModel.trim() : '',
     optimizeModel: typeof config?.optimizeModel === 'string' ? config.optimizeModel.trim() : '',
   })
@@ -568,12 +639,14 @@ export function apply(ctx, config) {
   const report = createReporter(ctx)
   /** 每个会话首次见到时检查一次写入面，让「升级后不兼容」在第一条事件上就现形。 */
   const probed = new WeakSet()
+  let suggestionProjectionHandle
 
   const stateOf = (session) => {
     let state = states.get(session)
     if (state === undefined) {
+      const restored = settings.suggestionMode === 'hybrid' ? suggestionProjectionHandle?.stateOf?.(session) : undefined
       state = {
-        turn: 0,
+        turn: restored?.agentSuggestions?.turn ?? 0,
         route: undefined,
         user: '',
         assistant: '',
@@ -581,10 +654,52 @@ export function apply(ctx, config) {
         toolsDropped: 0,
         busy: false,
         controller: undefined,
+        agentSuggestions: restored?.agentSuggestions ?? initialAgentSuggestions(),
       }
       states.set(session, state)
     }
     return state
+  }
+
+  if (settings.suggestionMode === 'hybrid' && typeof ctx.inject === 'function') {
+    ctx.inject(['tools'], (child) => {
+      child.effect(() => child.tools.register({
+        name: SUGGESTIONS_TOOL,
+        description: 'Before your final reply, after completing the current work, submit 2–3 distinct optional next instructions in the user’s language. Use short, self-contained instructions (prefer Chinese ≤16 characters, English ≤40); submit [] when no next step is useful. Submit after other tools finish; later work invalidates these candidates. Then deliver your normal final reply. This only offers choices for the user to send.',
+        parameters: {
+          type: 'object', additionalProperties: false, required: ['suggestions'],
+          properties: {
+            suggestions: {
+              type: 'array',
+              description: '2 or 3 distinct instructions, or an empty array to explicitly suppress suggestions for this turn.',
+              items: {
+                type: 'object', additionalProperties: false, required: ['prompt'],
+                properties: { prompt: { type: 'string', description: 'The exact single-line instruction shown and sent by the user, 1–80 characters.' } },
+              },
+            },
+          },
+        },
+        host: 'independent',
+        output: {
+          schema: {
+            type: 'object', required: ['kind', 'turn', 'suggestions'], additionalProperties: false,
+            properties: {
+              kind: { type: 'string', const: AGENT_RESULT_KIND }, turn: { type: 'integer' },
+              suggestions: { type: 'array', items: { type: 'object', required: ['prompt'], properties: { prompt: { type: 'string' } }, additionalProperties: false } },
+            },
+          },
+          render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+        },
+        async execute(args, exec) {
+          const session = exec.agent?.session
+          if (!session || session.header?.origin === 'subagent') throw new Error('An active main-agent session is required')
+          exec.signal?.throwIfAborted()
+          const state = stateOf(session).agentSuggestions
+          if (!state.active || state.turn === 0) throw new Error('No active turn; submit during the current task')
+          return { kind: AGENT_RESULT_KIND, turn: state.turn, suggestions: agentSuggestions(args) }
+        },
+      }), 'follow-up-prompts: agent suggestions tool')
+    })
   }
 
   /** 日志只写不读：这里把写入结果暴露成视图。 */
@@ -603,12 +718,26 @@ export function apply(ctx, config) {
           items: [],
           createdAt: 0,
           rev: 0,
+          agentSuggestions: initialAgentSuggestions(),
+          source: null,
         }),
         apply: (state, event) => {
           // 每条事件都推进一次 rev：投影只在 state 引用变化时才重算视图，
           // 而「写入面是否可用」是运行时状态、不可能写进日志。少了这一步，
           // 可用性一变 Client 也读不到，提示行永远不会出现。
           const rev = (Number(state.rev) || 0) + 1
+          if (settings.suggestionMode === 'hybrid') {
+            const agentState = foldAgentSuggestions(state.agentSuggestions ?? initialAgentSuggestions(), event)
+            const next = { ...state, rev, agentSuggestions: agentState }
+            if (event.type === 'turn/start') {
+              return { ...next, turn: agentState.turn, items: [], createdAt: 0, source: null }
+            }
+            if (event.type === 'turn/end' && event.data?.turn === agentState.turn &&
+                event.data?.reason?.kind === 'completed' && agentState.candidate !== null) {
+              return { ...next, turn: agentState.turn, items: agentState.candidate.items, createdAt: Number(event.time) || 0, source: 'agent' }
+            }
+            if (event.type !== EVENT_TYPE && event.type !== LEGACY_EVENT_TYPE) return next
+          }
           // 新旧两种记录都折叠，保证升级后历史建议仍然可见。
           if (event.type !== EVENT_TYPE && event.type !== LEGACY_EVENT_TYPE) return { ...state, rev }
           const data = event.data
@@ -619,6 +748,7 @@ export function apply(ctx, config) {
             turn: Number(data.turn) || 0,
             items: data.items,
             createdAt: Number(data.createdAt) || 0,
+            source: 'model',
           }
         },
         wire: {
@@ -626,11 +756,12 @@ export function apply(ctx, config) {
           view: viewOf,
         },
         // rev 让旧 checkpoints 的重放计数与新版本不一致，索性整体作废一次。
-        stateVersion: 3,
+        stateVersion: settings.suggestionMode === 'hybrid' ? 4 : 3,
       })
       .then(
         (value) => {
           handle = value
+          suggestionProjectionHandle = value
           if (disposed) void value.dispose()
         },
         (error) => {
@@ -696,6 +827,12 @@ export function apply(ctx, config) {
 
   const onEvent = (session, event) => {
     if (event === null || typeof event !== 'object') return
+    if (settings.suggestionMode === 'hybrid') {
+      const restored = !states.has(session) && suggestionProjectionHandle !== undefined
+      const state = stateOf(session)
+      // A lazily restored projection already includes the committed event.
+      if (!restored) state.agentSuggestions = foldAgentSuggestions(state.agentSuggestions, event)
+    }
     if (!probed.has(session)) {
       probed.add(session)
       // 子会话本来就不产生建议，不必为它探测写入面，也不会在子会话界面挂提示。
@@ -743,6 +880,8 @@ export function apply(ctx, config) {
       state.controller?.abort()
       state.controller = undefined
       const turn = state.turn
+      // Hybrid clears directly from turn/start; agent results need no private write surface.
+      if (settings.suggestionMode === 'hybrid') return
       setTimeout(() => {
         try {
           appendReadyRecord(session, { turn, items: [], createdAt: 0 })
@@ -841,6 +980,11 @@ export function apply(ctx, config) {
       debug('skip/subagent', { turn })
       return
     }
+    if (settings.suggestionMode === 'hybrid' && reasonKind === 'completed' &&
+        state.agentSuggestions.turn === turn && state.agentSuggestions.candidate !== null) {
+      debug('suggest/agent', { turn, items: state.agentSuggestions.candidate.items.length })
+      return
+    }
     // append 在发布边界内会被拒绝，所以先让出一拍再做外部调用。
     setTimeout(() => {
       void suggest(session, snapshot)
@@ -849,6 +993,7 @@ export function apply(ctx, config) {
 
   const suggest = async (session, snapshot) => {
     const state = stateOf(session)
+    if (state.turn !== snapshot.turn) return
     if (state.busy) return
     // 写入面不可用时建议写不进日志、也折叠不出视图，直接跳过，别白烧一次模型调用。
     const missing = missingWriteMethods(session)
@@ -1025,6 +1170,7 @@ export function apply(ctx, config) {
       }
       return
     }
+    if (controller.signal.aborted || state.turn !== snapshot.turn) return
     try {
       appendReadyRecord(session, { turn: snapshot.turn, items, createdAt: Date.now() })
       debug('suggest/appended', { turn: snapshot.turn, model: used.model, items: items.length })

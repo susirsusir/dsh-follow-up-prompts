@@ -4,7 +4,7 @@
 
 一个 [DeepSeek Harness](https://github.com/deepseek-ai) 插件：在输入框上方提示「接下来可以让我做什么」。
 
-每轮回复结束后（正常完成，或上游报错），插件用当前会话所在 provider 上的一个模型再问一次，最多得到五条后续指令，以卡片形式显示在输入框上方；其中一部分会把两条或三条合并成一条，适合接下来可以一起做的事：
+默认每轮回复结束后（正常完成，或上游报错），插件用当前会话所在 provider 上的一个模型再问一次，最多得到五条后续指令，以卡片形式显示在输入框上方；可选 `hybrid` 模式优先接收主 Agent 提交的建议。独立生成的建议中，一部分会把两条或三条合并成一条，适合接下来可以一起做的事：
 
 ```
         ┌──────────────────────────────────┬───┐ ┌──────────────────────────────┬───┐ ╭───╮ ╭───╮
@@ -12,7 +12,7 @@
         └──────────────────────────────────┴───┘ └──────────────────────────────┴───┘ ╰───╯ ╰───╯
 ```
 
-每条建议只有一段文本：**卡片上看到的就是点击 ↑ 真正发送的内容**。文案跟着提问的语言走：中文单条 16 字以内、英文单条 40 字符以内（合并建议中文 30 字、英文 40 字符以内）；超过 40 字符时卡片只显示前 40 个字符加省略号，完整文案交给悬停浮层；卡片宽度由文案长度决定，几条并排时宽度并不相等。
+每条建议只有一段文本：**卡片上看到的就是点击 ↑ 真正发送的内容**。独立生成的文案跟着提问的语言走：中文单条 16 字以内、英文单条 40 字符以内（合并建议中文 30 字、英文 40 字符以内）；hybrid 提交允许每条 1–80 字符。超过 40 字符时卡片只显示前 40 个字符加省略号，完整文案交给悬停浮层；卡片宽度由文案长度决定，几条并排时宽度并不相等。
 
 ![输入框上方浮现的三条后续建议，每条右侧各有发送箭头](assets/screenshot-1.png)
 
@@ -61,6 +61,32 @@ plugin_manager install_bundle target=/absolute/path/to/dsh-follow-up-prompts
 
 ## 工作原理
 
+### 建议模式
+
+patch 条目的 `config.suggestionMode` 可设为 `model`（默认，行为不变）或 `hybrid`：
+
+```yaml
+- id: follow-up-prompts
+  config:
+    suggestionMode: hybrid
+    suggestionModel: auto # 独立生成器 / 兜底选型
+    optimizeModel: auto
+```
+
+`hybrid` 通过可选注入宿主 `tools` 服务注册 `set_follow_up_prompts`。主 Agent 应在**其他工具全部完成后、最终回复前**调用，例如：
+
+```json
+{ "suggestions": [{ "prompt": "补上解析器测试" }, { "prompt": "审阅这次改动" }] }
+```
+
+- 允许 **0、2、3 条**，每条只有 `prompt`：先 trim，必须单行、1–80 字符；按规范化大小写与空白去重。`{ "suggestions": [] }` 明确抑制兜底。
+- 这是**普通工具，不会结束回合**。标准 `tool/result` JSON 由 DSH 持久化，`followUpPrompts` 投影只在 `completed` 回合发布有效提交。
+- PTC 模式读取 `tool/ptc-dispatch` 嵌套结果；外层程序成功收尾保留候选，后续嵌套工具操作或外层失败使候选失效。
+- 未提交、结果无效、提交后出现其他 `tool/call` 或 `tool/result`、或真人新消息，都会使提交失效并改走独立生成器。`error` 走原恢复建议生成器，`aborted` 不显示；新轮清空旧建议。
+- `tools` 服务不存在时 hybrid 自然兜底。主 Agent 路径不依赖 private session commit，fallback 仍依赖。普通工具可能引入一次主模型续答，**不能承诺省钱**；此路径**尚未在真实 provider 实测**。
+
+下面的独立生成器说明适用于默认 `model` 模式及 hybrid 兜底。
+
 | 半边 | 文件 | 职责 |
 | --- | --- | --- |
 | Host | `index.js` | 按会话保留本轮的用户请求、助手回答与工具轨迹，在 `turn/end`（`reason.kind` 为 `completed` 或 `error`）后调用一次模型，把 `plugin:dsh-follow-up-prompts/ready`（带 `ignorable` 标记）写入会话日志。 |
@@ -94,7 +120,7 @@ plugin_manager install_bundle target=/absolute/path/to/dsh-follow-up-prompts
 
 ## 兼容性与自检
 
-写入会话日志依赖 DSH 的两个内部方法（`session.publicationEntry()` 与 `session.commit()`），它们没有对外契约，升级 DSH 时可能变化。插件的应对：
+独立生成器（含 hybrid 兜底）写入会话日志依赖 DSH 的两个内部方法（`session.publicationEntry()` 与 `session.commit()`），它们没有对外契约，升级 DSH 时可能变化。hybrid 主 Agent 提交使用标准工具结果，不依赖这两个方法。独立路径的应对：
 
 - **写不进去时不再空转**：首次发现写入面缺失就跳过模型请求，并在宿主日志打一条 `[dsh-follow-up-prompts]` 告警，而不是每轮静默没有建议。
 - **界面上看得见**：写入面一旦失败，建议条位置显示「建议功能不可用」（而不是空着让人以为没有建议），写入恢复后自动换回建议。
@@ -107,6 +133,7 @@ plugin_manager install_bundle target=/absolute/path/to/dsh-follow-up-prompts
 ```
 npm run canary     # 扫描会话日志：事件是否仍带 ignorable、是否混入会让读取端拒绝的旧类型
 npm run selftest   # 用假宿主验证写入面可用/缺失/抛错、模型选型与超时诊断
+npm run hybrid-selftest # 工具校验、主 Agent 优先/空列表/兜底、Native 与 PTC 日志重放
 npm run client-selftest  # 用迷你 React 跑客户端：点 ↑ 之后草稿与附件是否原样放回，优化时引用 chip 是否按新位置挂回
 ```
 

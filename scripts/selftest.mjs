@@ -287,7 +287,8 @@ function makeHarness(mode) {
     },
     logger: { warn(message) { warns.push(String(message)) } },
     /** 模拟 cordis 的可选注入：`connection` 存在时才把子上下文交给插件。 */
-    inject(_deps, fn) {
+    inject(deps, fn) {
+      if (!deps.includes('connection')) return
       const child = {
         effect: ctx.effect,
         connection: {

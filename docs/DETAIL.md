@@ -4,6 +4,8 @@
 
 ## 行为
 
+以下独立生成流程适用于默认 `suggestionMode: model` 及 `hybrid` 兜底；主 Agent 提交见「配置」。
+
 1. 一轮回复结束时（`turn/end`，原因为 `completed` 或 `error`）插件在后台用当前会话的凭据再发一次轻量请求，要求模型返回 JSON：
 
    ```json
@@ -67,7 +69,7 @@
 
 ## 兼容性
 
-写入会话日志用的是 DSH 的内部方法（`session.publicationEntry()` 与 `session.commit()`），没有对外契约。升级 DSH 后如果这些方法变了，插件的表现是「建议不再出现」，而不是崩溃或写坏日志：
+独立生成器（含 hybrid 兜底）写入会话日志用的是 DSH 的内部方法（`session.publicationEntry()` 与 `session.commit()`），没有对外契约。hybrid 主 Agent 路径由 DSH 持久化标准 `tool/result` JSON，不依赖 private commit。升级 DSH 后如果内部写入方法变了，独立路径的表现是「建议不再出现」，而不是崩溃或写坏日志：
 
 - 首次发现写入面缺失就跳过模型请求，并在宿主日志留一条 `[dsh-follow-up-prompts]` 告警；
 - 任何写入失败只记一条诊断，不会留下半截事件；
@@ -86,14 +88,29 @@
 
 ## 配置
 
-两个键，都写在 cordis patch 条目的 `config` 里（不写就是 `auto`）：
+三个键，都写在 cordis patch 条目的 `config` 里；`suggestionMode` 默认 `model`，两个模型键默认 `auto`：
 
 ```yaml
 - id: follow-up-prompts
   config:
+    suggestionMode: hybrid # 可选；model 保持原行为
     suggestionModel: auto
     optimizeModel: auto
 ```
+
+`suggestionMode` 只允许 `model`（默认，独立生成）或 `hybrid`（主 Agent 提交优先，独立生成兜底）。hybrid 通过可选注入 `tools` 服务注册普通工具 `set_follow_up_prompts`，主 Agent 应在**其他工具全部完成后、最终回复前**提交：
+
+```json
+{ "suggestions": [{ "prompt": "补上解析器测试" }, { "prompt": "审阅这次改动" }] }
+```
+
+- 接受 0、2、3 条，每条仅 `prompt`；trim 后必须单行、1–80 字符，按规范化大小写和空白去重。空列表 `{ "suggestions": [] }` 是有效提交，抑制兜底。
+- 工具不会结束回合；标准 `tool/result` JSON 持久化后，由 `followUpPrompts` 投影在 `completed` 时发布有效提交。新轮清空旧建议。
+- PTC 模式从 `tool/ptc-dispatch` 重建嵌套提交；外层程序成功结果保留候选，外层失败或后续嵌套操作使候选失效。`npm run hybrid-selftest` 覆盖这两种日志路径与模式选择。
+- 未提交、结果无效、提交后出现其他工具 call 或 result、或真人新消息，使提交失效并走独立生成器；`error` 走原恢复生成器，`aborted` 不显示。
+- 没有 `tools` 服务时自然 fallback；fallback 仍需要内部日志写入面。普通工具可能引入一次主模型续答，不能承诺省钱。hybrid 尚未在真实 provider 实测。
+
+`suggestionModel` 控制独立生成器及 hybrid 兜底，取值如下：
 
 | 取值 | 含义 |
 | --- | --- |

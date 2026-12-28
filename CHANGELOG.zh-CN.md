@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- 可选 `config.suggestionMode: hybrid`，默认 `model` 行为不变。有可选 `tools` 服务时，主 Agent 在其他工具全部完成后、最终回复前调用普通工具 `set_follow_up_prompts`；参数 `{suggestions:[{prompt}]}` 允许 0、2、3 条，trim 后单行、1–80 字符，按规范化大小写和空白去重。
+- hybrid 持久化标准 `tool/result` JSON，只在 `completed` 时发布有效提交；空列表抑制兜底。未提交、结果无效、提交后其他工具 call 或 result、真人新消息均改走独立生成器；`error` 保留恢复生成器，`aborted` 不显示，新轮清空建议。
+- 主 Agent 路径不依赖 private session commit，fallback 仍依赖；无 `tools` 服务时自然兜底。普通工具可能引入一次主模型续答，不能承诺省钱。**尚未在真实 provider 实测。**
+
 ## [1.6.0] - 2026-12-13
 
 ### Added

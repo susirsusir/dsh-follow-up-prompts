@@ -1,11 +1,21 @@
 - insert:
     - id: follow-up-prompts
       name: 'dsh-follow-up-prompts'
+      # 建议模式（可选）：model（缺省，行为不变）| hybrid（主 Agent 提交优先）
+      # hybrid 可选注入 tools 服务；缺失时自然 fallback。主 Agent 在其他工具完成后、
+      # 最终回复前调用普通工具 set_follow_up_prompts，不会结束回合：
+      #   {"suggestions":[{"prompt":"补上解析器测试"},{"prompt":"审阅这次改动"}]}
+      # 允许 0/2/3 条；trim 后单行 1–80 字符，规范化大小写和空白去重；[] 抑制兜底。
+      # 标准 tool/result JSON 持久化，completed 时投影发布；未提交/无效/提交后其他
+      # 工具 call 或 result/真人新消息则兜底；error 走原生成器，aborted 不显示，新轮清空。
+      # 主 Agent 路径不依赖 private commit，fallback 仍依赖；普通工具可能增加一次
+      # 主模型续答，不能承诺省钱。尚未在真实 provider 实测。
       # 建议模型选型（可选，缺省 auto）。取值范围：
       #   auto                 在本轮 provider 内挑轻模型（缺省）
       #   session              沿用本轮模型，只把推理档压到最低
       #   <provider>/<model>   固定到指定模型，允许跨 provider
       #   <model>              固定模型，provider 沿用本轮
       # config:
+      #   suggestionMode: model  # 改为 hybrid 可启用主 Agent 提交
       #   suggestionModel: auto
       #   optimizeModel: auto   # 「优化提示词」的选型，取值同上
